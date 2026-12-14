@@ -63,8 +63,10 @@ type settings struct {
 	BoostRate             float64       `json:"boostRate,omitempty"` // 长按前进倍速 while → is held (#518)
 	Muted                 bool          `json:"muted"`
 	AutoUpdate            bool          `json:"autoUpdate"`
-	Theme                 string        `json:"theme,omitempty"` // "", "light", or "dark"
-	Accent                string        `json:"accent,omitempty"` // "" for each mode's accent, else #rrggbb overriding it
+	Theme                 string        `json:"theme,omitempty"`        // "", "light", or "dark"
+	Accent                string        `json:"accent,omitempty"`       // "" for each mode's accent, else #rrggbb overriding it
+	PanelScale            float32       `json:"panelScale,omitempty"`   // 播放组件大小: 0.8..1.3, 0 for 100%
+	PanelOpacity          float32       `json:"panelOpacity,omitempty"` // 播放组件不透明度: 0.3..1, 0 for 100%
 	Mode                  string        `json:"mode,omitempty"`
 	StartPage             string        `json:"startPage,omitempty"`   // 抖音's launch page: "" for 引力场, "picks" or "feed" (#257)
 	ModeOrder             []string      `json:"modeOrder,omitempty"`   // the modes' order in the lists, by appMode.String; nil for appMode's (#197)
@@ -689,6 +691,8 @@ func (a *app) loadSettings(file string) {
 	a.subTranslateOff = s.SubTranslate != nil && !*s.SubTranslate
 	a.subSize = s.SubtitleSize
 	a.seeThrough = min(maxSeeThrough, max(0, s.SeeThrough))
+	a.panelScale = clampPanelScale(s.PanelScale)
+	a.panelOpacity = clampPanelOpacity(s.PanelOpacity)
 	if slices.ContainsFunc(pipShapes, func(p struct{ value, label string }) bool { return p.value == s.PipShape }) {
 		a.pipShape = s.PipShape
 	}
@@ -898,6 +902,8 @@ func (a *app) current() settings {
 		SubTranslate:          subTr,
 		SubtitleSize:          a.subSize,
 		SeeThrough:            a.seeThrough,
+		PanelScale:            a.panelScale,
+		PanelOpacity:          a.panelOpacity,
 		PipShape:              a.pipShape,
 		CloseToTray:           a.closeToTray,
 		MinimizeToTray:        a.minimizeToTray,
@@ -2440,6 +2446,24 @@ func (a *app) settingsLookBody(s *settingsUI) {
 		})
 		s.row("强调色", "自定义强调色，选「默认」跟随各模式自身配色", func() {
 			a.accentPicker(s.c)
+		})
+		s.row("播放组件大小", "调节视频右侧操作栏与底部栏的大小", func() {
+			v := float64(a.panelScaleValue())
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				if ui.Slider(c.Key("panelScale"), &v, panelScaleMin, panelScaleMax).Step(0.05).Width(150).Label(tl("播放组件大小")).Changed() {
+					a.panelScale = clampPanelScale(float32(v))
+				}
+				ui.Text(c, fmt.Sprintf("%d%%", int(math.Round(float64(a.panelScaleValue())*100)))).FontSize(13).TextColor(pal.muted).Width(40)
+			})
+		})
+		s.row("播放组件不透明度", "调节视频右侧操作栏与底部栏的透明度", func() {
+			v := float64(a.panelOpacityValue())
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				if ui.Slider(c.Key("panelOpacity"), &v, panelOpacityMin, panelOpacityMax).Step(0.05).Width(150).Label(tl("播放组件不透明度")).Changed() {
+					a.panelOpacity = clampPanelOpacity(float32(v))
+				}
+				ui.Text(c, fmt.Sprintf("%d%%", int(math.Round(float64(a.panelOpacityValue())*100)))).FontSize(13).TextColor(pal.muted).Width(40)
+			})
 		})
 		s.row("界面语言 · Language", "界面菜单与提示文字语言", func() {
 			langSegmented(c)

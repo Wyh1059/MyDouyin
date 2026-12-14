@@ -2759,6 +2759,7 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 	if alpha <= 0.01 && !active {
 		return
 	}
+	sc := a.panelScaleValue()
 	live := s.v.Live != nil
 	local := isLocalVideo(s.v)
 	canSkipLive := live && len(a.pages) > 0 && !a.cur().isLiveOnly()
@@ -2770,7 +2771,7 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 		shown = time.Duration(float64(of) * float64(a.dragAt))
 	}
 	col := ui.Column(c.Key("controls")).Bind(handle).Shrink(0).
-		Opacity(alpha).Translate(0, (1-alpha)*8).
+		Opacity(alpha*a.panelOpacityValue()).Translate(0, (1-alpha)*8).
 		Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.5), 180)
 	if !active {
 		col.PassThrough()
@@ -2781,21 +2782,21 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 		}
 		// Moving this group changes the order only, so the wrap threshold stays stable.
 		compact := col.Bounds().H > onOff(live, float32(44), 62)
-		row := ui.Row(c).WrapReverse().MinHeight(44).Padding(5.5, 10).Gap(6).AlignItems(ui.Center).Justify(ui.Center)
+		row := ui.Row(c).WrapReverse().MinHeight(44*sc).Padding(5.5*sc, 10*sc).Gap(6 * sc).AlignItems(ui.Center).Justify(ui.Center)
 		if w > 0 && w < 500 {
-			row.Padding(2, 6).Gap(2)
+			row.Padding(2*sc, 6*sc).Gap(2 * sc)
 		}
 		row.Children(func() {
 			windowButtons := func() {
 				ui.Row(c.Key("window-buttons")).Gap(6).AlignItems(ui.Center).Children(func() {
 					a.volumeButton(c)
 					a.fitButton(c, "fit", fit)
-					if iconButton(c.Key("theater"), onOff(a.theater && !a.fullScreen(), iconUnfill, iconFillWindow), 16, white, onOff(a.theater && !a.fullScreen(), "退出网页全屏", "网页全屏")).Clicked() {
+					if iconButton(c.Key("theater"), onOff(a.theater && !a.fullScreen(), iconUnfill, iconFillWindow), 16*sc, white, onOff(a.theater && !a.fullScreen(), "退出网页全屏", "网页全屏")).Clicked() {
 						a.toggleTheater()
 					}
 					a.rotateVideoButton(c)
 					full := a.fullScreen()
-					if iconButton(c.Key("full"), onOff(full, iconShrink, iconExpand), 16, white, onOff(full, "退出全屏", "全屏")).Clicked() {
+					if iconButton(c.Key("full"), onOff(full, iconShrink, iconExpand), 16*sc, white, onOff(full, "退出全屏", "全屏")).Clicked() {
 						a.toggleFullScreen()
 					}
 				})
@@ -2804,16 +2805,16 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 			if a.paused {
 				icon, label = iconPlay, "播放"
 			}
-			if iconButton(c.Key("toggle"), icon, 16, white, label).Clicked() {
+			if iconButton(c.Key("toggle"), icon, 16*sc, white, label).Clicked() {
 				if !a.blurClick.consumeClick(a.clockNow()) {
 					a.toggle()
 				}
 			}
 			if live {
 				ui.Box(c).Size(7, 7).Radius(4).Background(vid.accent)
-				ui.Text(c, tl("直播中 · "+s.v.Live.Viewers+" 人在看")).FontSize(12).FontWeight(500).TextColor(ui.RGBA(255, 255, 255, 0.8))
+				ui.Text(c, tl("直播中 · "+s.v.Live.Viewers+" 人在看")).FontSize(12 * sc).FontWeight(500).TextColor(ui.RGBA(255, 255, 255, 0.8))
 			} else {
-				ui.Text(c, tl(clock(shown)+" / "+clock(of))).FontSize(12).FontWeight(500).TextColor(ui.RGBA(255, 255, 255, 0.85)).Margin(0, 6, 0, 2).SingleLine()
+				ui.Text(c, tl(clock(shown)+" / "+clock(of))).FontSize(12*sc).FontWeight(500).TextColor(ui.RGBA(255, 255, 255, 0.85)).Margin(0, 6*sc, 0, 2*sc).SingleLine()
 			}
 			if compact {
 				ui.Box(c).Grow(1)
@@ -2821,14 +2822,14 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 			}
 			if live {
 				if chat := a.liveChat; chat != nil {
-					if chip(c.Key("live-danmaku"), "弹幕", !a.dmOff).Clicked() {
+					if chipAt(c.Key("live-danmaku"), "弹幕", !a.dmOff, 28*sc, 12.5*sc).Clicked() {
 						a.dmOff = !a.dmOff
 						s.clearDanmaku()
 					}
 					a.danmakuSettingsButton(c, "live-dm-set", &a.dmSettingsOpen, func() {
 						a.qualityOpen, a.speedOpen, a.volumeOpen, a.chaptersOpen, a.scaleOpen = false, false, false, false, false
 					})
-					if !a.theater && chip(c.Key("live-chat"), "互动", !chat.hidden && !a.clear).Clicked() {
+					if !a.theater && chipAt(c.Key("live-chat"), "互动", !chat.hidden && !a.clear, 28*sc, 12.5*sc).Clicked() {
 						chat.hidden = !chat.hidden && !a.clear
 						if !chat.hidden {
 							a.clear = false
@@ -2838,7 +2839,7 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 				}
 			} else {
 				if !a.isTikTok() && !local {
-					if chip(c.Key("danmaku"), "弹幕", !a.dmOff).Clicked() {
+					if chipAt(c.Key("danmaku"), "弹幕", !a.dmOff, 28*sc, 12.5*sc).Clicked() {
 						a.dmOff = !a.dmOff
 					}
 					a.danmakuSettingsButton(c, "dm-set", &a.dmSettingsOpen, func() {
@@ -2858,17 +2859,17 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 			if !compact {
 				ui.Box(c).Grow(1)
 			}
-			if !live && toggleChip(c.Key("next"), "连播", a.autoNext).Clicked() {
+			if !live && toggleChipAt(c.Key("next"), "连播", a.autoNext, 28*sc, 12.5*sc).Clicked() {
 				a.autoNext = !a.autoNext
 			}
-			if !live && ordered && toggleChip(c.Key("reverse"), "倒序", a.reverseNext).Clicked() {
+			if !live && ordered && toggleChipAt(c.Key("reverse"), "倒序", a.reverseNext, 28*sc, 12.5*sc).Clicked() {
 				a.reverseNext = !a.reverseNext
 			}
-			if canSkipLive && chip(c.Key("skip-live"), "跳过直播", false).Clicked() {
+			if canSkipLive && chipAt(c.Key("skip-live"), "跳过直播", false, 28*sc, 12.5*sc).Clicked() {
 				a.setSkipLive(true)
 				a.toast = "已开启跳过直播，可在「设置 → 播放」关闭"
 			}
-			if toggleChip(c.Key("clear"), "清屏", a.clear).Clicked() {
+			if toggleChipAt(c.Key("clear"), "清屏", a.clear, 28*sc, 12.5*sc).Clicked() {
 				a.setClear(!a.clear)
 			}
 			if !local && (!live || len(s.v.Qualities) > 0) {
@@ -2886,17 +2887,17 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 			}
 			if !live && !a.isTikTok() && !local { // 稍后再看 is Douyin's own
 				on := a.later[s.v.ID]
-				b := iconButton(c.Key("later"), onOff(on, iconLaterOn, iconLater), 17, onOff(on, vid.accent, white), onOff(on, "移出稍后再看", "稍后再看"))
+				b := iconButton(c.Key("later"), onOff(on, iconLaterOn, iconLater), 17*sc, onOff(on, vid.accent, white), onOff(on, "移出稍后再看", "稍后再看"))
 				if a.laterBusy[s.v.ID] {
 					b.Opacity(0.5)
 				} else if b.Clicked() {
 					a.toggleLater(s.v)
 				}
 			}
-			if iconButton(c.Key("pip"), iconPip, 17, onOff(a.pipOn, vid.accent, white), onOff(a.pipOn, "关闭小窗", "小窗")).Clicked() {
+			if iconButton(c.Key("pip"), iconPip, 17*sc, onOff(a.pipOn, vid.accent, white), onOff(a.pipOn, "关闭小窗", "小窗")).Clicked() {
 				a.setPip(!a.pipOn)
 			}
-			if iconButton(c.Key("stealth"), iconEyeOff, 17, onOff(a.stealth.on, vid.accent, white), onOff(a.stealth.on, "关闭隐身模式", "隐身模式")).Clicked() {
+			if iconButton(c.Key("stealth"), iconEyeOff, 17*sc, onOff(a.stealth.on, vid.accent, white), onOff(a.stealth.on, "关闭隐身模式", "隐身模式")).Clicked() {
 				a.toggleStealth()
 			}
 			a.extPlayerButton(c, "dy-ext", a.dyHandoff)
@@ -3604,6 +3605,32 @@ var uiScales = []float32{0.9, 1, 1.1, 1.25, 1.5}
 // zoomScale is 界面大小, 1 unless chosen.
 func (a *app) zoomScale() float32 { return onOff(a.uiScale > 0, a.uiScale, 1) }
 
+// 播放组件大小与不透明度 sliders' bounds; 0 keeps the default (100%).
+const (
+	panelScaleMin, panelScaleMax     = 0.8, 1.3
+	panelOpacityMin, panelOpacityMax = 0.3, 1.0
+)
+
+func clampPanelScale(v float32) float32 {
+	if v == 0 {
+		return 0
+	}
+	return min(panelScaleMax, max(panelScaleMin, v))
+}
+
+func clampPanelOpacity(v float32) float32 {
+	if v == 0 {
+		return 0
+	}
+	return min(panelOpacityMax, max(panelOpacityMin, v))
+}
+
+// panelScaleValue is 播放组件大小, 1 unless chosen.
+func (a *app) panelScaleValue() float32 { return onOff(a.panelScale > 0, a.panelScale, 1) }
+
+// panelOpacityValue is 播放组件不透明度, 1 unless chosen.
+func (a *app) panelOpacityValue() float32 { return onOff(a.panelOpacity > 0, a.panelOpacity, 1) }
+
 // stepZoom moves 界面大小 d steps; 0 puts it back to 100%.
 func (a *app) stepZoom(d int) {
 	z := float32(1)
@@ -4094,8 +4121,8 @@ func (a *app) progress(c *ui.Context, s *slot, at, of time.Duration, frames bool
 }
 
 // toggleChip is a switch of the bar with its name, as Douyin's 连播 and 清屏.
-func toggleChip(c *ui.Context, label string, on bool) ui.Element {
-	b := ui.ButtonBase(c).Height(28).PaddingX(6).Gap(6).Radius(8).AlignItems(ui.Center).FocusRing(false).Label(tl(label)).Role(ui.RoleSwitch).Checked(on)
+func toggleChipAt(c *ui.Context, label string, on bool, h, fs float32) ui.Element {
+	b := ui.ButtonBase(c).Height(h).PaddingX(6).Gap(6).Radius(8).AlignItems(ui.Center).FocusRing(false).Label(tl(label)).Role(ui.RoleSwitch).Checked(on)
 	if b.Hovered() {
 		b.Background(ui.RGBA(255, 255, 255, 0.1))
 	}
@@ -4103,8 +4130,12 @@ func toggleChip(c *ui.Context, label string, on bool) ui.Element {
 		ui.Box(c).Width(26).Height(15).Radius(8).Background(onOff(on, vid.accent, ui.RGBA(255, 255, 255, 0.3))).Children(func() {
 			ui.Box(c).Absolute().Top(2).Left(onOff[float32](on, 13, 2)).Size(11, 11).Radius(6).Background(white)
 		})
-		ui.Text(c, tl(label)).FontSize(12.5).FontWeight(500).TextColor(onOff(on, white, ui.RGBA(255, 255, 255, 0.75)))
+		ui.Text(c, tl(label)).FontSize(fs).FontWeight(500).TextColor(onOff(on, white, ui.RGBA(255, 255, 255, 0.75)))
 	})
+}
+
+func toggleChip(c *ui.Context, label string, on bool) ui.Element {
+	return toggleChipAt(c, label, on, 28, 12.5)
 }
 
 // barMenu is a menu that rises from a chip of the bar.
@@ -4309,6 +4340,10 @@ func (a *app) rail(c *ui.Context, p *page, s *slot, height, alpha float32, activ
 	case height < 618:
 		icon, gap = 28, 8
 	}
+	if sc := a.panelScaleValue(); sc != 1 {
+		icon *= sc
+		gap *= sc
+	}
 	if isLocalVideo(s.v) {
 		return a.localRail(c, s, icon, gap, alpha, active)
 	}
@@ -4318,7 +4353,7 @@ func (a *app) rail(c *ui.Context, p *page, s *slot, height, alpha float32, activ
 	} else {
 		col = ui.Column(c.Key("rail")).Right(14)
 	}
-	col.Absolute().Bottom(2).Gap(gap).AlignItems(ui.Center).Opacity(alpha)
+	col.Absolute().Bottom(2).Gap(gap).AlignItems(ui.Center).Opacity(alpha * a.panelOpacityValue())
 	if !active {
 		col.PassThrough()
 	}
@@ -4349,7 +4384,7 @@ func (a *app) rail(c *ui.Context, p *page, s *slot, height, alpha float32, activ
 			// author's page and TA的作品 still do.
 			busy := a.followBusy[s.v.AuthorID]
 			followed := a.followStatus(s.v.AuthorID, s.v.AuthorFollow) > 0
-			const badge = float32(22)
+			badge := 22 * a.panelScaleValue()
 			left := (avatarSize - badge) / 2
 			badgeBG, badgeBorder := ui.RGBA(34, 38, 48, 0.94), ui.RGBA(255, 255, 255, 0.75)
 			if followed && !busy {
@@ -5849,8 +5884,8 @@ func liveBadge(c *ui.Context) {
 }
 
 // chip is a small text button of the control bar, bright while on.
-func chip(c *ui.Context, label string, on bool) ui.Element {
-	b := ui.ButtonBase(c).Height(28).PaddingX(10).Radius(8).Center().FocusRing(false).Label(tl(label))
+func chipAt(c *ui.Context, label string, on bool, h, fs float32) ui.Element {
+	b := ui.ButtonBase(c).Height(h).PaddingX(10).Radius(8).Center().FocusRing(false).Label(tl(label))
 	if b.Hovered() {
 		b.Background(ui.RGBA(255, 255, 255, 0.12))
 	}
@@ -5858,7 +5893,11 @@ func chip(c *ui.Context, label string, on bool) ui.Element {
 	if on {
 		color = white
 	}
-	return b.Children(func() { ui.Text(c, tl(label)).FontSize(12.5).FontWeight(600).TextColor(color) })
+	return b.Children(func() { ui.Text(c, tl(label)).FontSize(fs).FontWeight(600).TextColor(color) })
+}
+
+func chip(c *ui.Context, label string, on bool) ui.Element {
+	return chipAt(c, label, on, 28, 12.5)
 }
 
 // notePanel is the notifications beside the page, loaded a page at a time:

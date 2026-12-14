@@ -543,6 +543,8 @@ type app struct {
 	shutdownDone bool
 	stopReleases func()
 	uiScale      float32         // 界面大小, one of uiScales; 0 for 100% (#37)
+	panelScale   float32         // 播放组件大小, 0.8..1.3; 0 for 100%
+	panelOpacity float32         // 播放组件不透明度, 0.3..1; 0 for 100%
 	uiFont       string          // 界面字体, "" for default, preset value, or custom family list (#498)
 	uiFontDraft  string          // draft text in 设置 → 外观与窗口's 自定义字体 input
 	uiFontCustom bool            // whether the 自定义字体 input row is open in Settings
