@@ -279,6 +279,7 @@ func upstreamMerge(ctx context.Context, root, repo string) error {
 // the tail of the output for a failure.
 func goBuildUpstream(ctx context.Context, root, goExe, out string) error {
 	_ = os.Remove(out)
+	ensureWinRes(root)
 	args := []string{"build", "-o", out}
 	if runtime.GOOS == "windows" {
 		// Without the GUI subsystem the rebuilt app opens a console window.
@@ -286,6 +287,7 @@ func goBuildUpstream(ctx context.Context, root, goExe, out string) error {
 	}
 	args = append(args, ".")
 	cmd := exec.CommandContext(ctx, goExe, args...)
+	hideExecWindow(cmd)
 	cmd.Dir = root
 	cmd.Env = upstreamGoEnv(root)
 	combined, err := cmd.CombinedOutput()
@@ -300,6 +302,21 @@ func goBuildUpstream(ctx context.Context, root, goExe, out string) error {
 		return errors.New("重新编译失败：" + tail)
 	}
 	return nil
+}
+
+// ensureWinRes links the app's icon resource into the rebuilt executable: a
+// plain go build embeds none, and the pinned taskbar shortcut would be blank.
+// Best effort: without the asset the build still works.
+func ensureWinRes(root string) {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	name := "rsrc_windows_" + runtime.GOARCH + ".syso"
+	data, err := os.ReadFile(filepath.Join(root, "scripts", "winres", name))
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(root, name), data, 0o644)
 }
 
 // upstreamGoEnv is the environment for go build: the portable toolchain's
@@ -385,6 +402,7 @@ func runUserGit(ctx context.Context, dir string, args ...string) (string, error)
 	}
 	full := append([]string{"-C", dir}, args...)
 	cmd := exec.CommandContext(ctx, git, full...)
+	hideExecWindow(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
