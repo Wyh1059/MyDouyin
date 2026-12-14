@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -206,4 +207,32 @@ func TestUpstreamSyncSettingsCheck(t *testing.T) {
 	if a.upstream.behind != 1 {
 		t.Fatalf("behind = %d (err %q)", a.upstream.behind, a.upstream.err)
 	}
+}
+
+func TestSwapRunningExecutableReplacesTarget(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "app"+exeSuffixForTest())
+	staged := exe + ".new" + exeSuffixForTest()
+	if err := os.WriteFile(exe, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(staged, []byte("new"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := swapRunningExecutable(exe, staged); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(exe); err != nil || string(b) != "new" {
+		t.Fatalf("exe after swap = %q (%v)", b, err)
+	}
+	if _, err := os.Stat(staged); !os.IsNotExist(err) {
+		t.Fatalf("staged executable still present: %v", err)
+	}
+}
+
+func exeSuffixForTest() string {
+	if runtime.GOOS == "windows" {
+		return ".exe"
+	}
+	return ""
 }
