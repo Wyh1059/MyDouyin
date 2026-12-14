@@ -690,10 +690,10 @@ func (a *app) localCaption(c *ui.Context, s *slot, stageH, alpha float32, active
 	if alpha <= 0.01 && !active {
 		return false
 	}
-	sc := a.panelScaleValue()
+	sc := overlayFactor(a.captionScale)
 	path := localVideoPath(s.v)
 	col := ui.Column(c.Key("caption")).Absolute().Left(0).Right(0).Bottom(0).Padding(64*sc, 96*sc, (44+18+6)*sc, 18*sc).Gap(6*sc).
-		Opacity(alpha*a.panelOpacityValue()).Translate(0, (1-alpha)*8).Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.55), 180)
+		Opacity(alpha*overlayFactor(a.captionOpacity)).Translate(0, (1-alpha)*8).Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.55), 180)
 	if !active {
 		col.PassThrough()
 	}

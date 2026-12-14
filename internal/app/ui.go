@@ -2394,14 +2394,13 @@ func (a *app) stageTopOverlay(c *ui.Context, alpha float32, active bool) bool {
 	if alpha <= 0.01 && !active {
 		return false
 	}
-	sc := a.panelScaleValue()
 	padL, padR := a.windowButtonsInset(c, 16)
 	row := ui.Row(c.Key("stage-top")).Absolute().Top(0).Left(0).Right(0).Padding(14, padR, 28, padL).Gap(10).
-		AlignItems(ui.Center).Opacity(alpha*a.panelOpacityValue()).PassThrough().
+		AlignItems(ui.Center).Opacity(alpha).PassThrough().
 		Gradient(ui.RGBA(0, 0, 0, 0.56), ui.RGBA(0, 0, 0, 0), 180)
 	hovered := false
 	row.Children(func() {
-		back := iconButton(c.Key("theater-back"), iconBack, 18*sc, white, "退出网页全屏")
+		back := iconButton(c.Key("theater-back"), iconBack, 18, white, "退出网页全屏")
 		if !active {
 			back.PassThrough()
 		}
@@ -2544,7 +2543,7 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 	if isLocalVideo(s.v) {
 		return a.localCaption(c, s, stageH, alpha, active)
 	}
-	sc := a.panelScaleValue()
+	sc := overlayFactor(a.captionScale)
 	left, bottom := float32(18), float32(6)
 	if a.mode == modeDouyin && s.v.Live == nil && !s.v.IsAlbum() {
 		if a.theater && stageH < 240 && (active || alpha > 0.01) {
@@ -2561,7 +2560,7 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 		return false
 	}
 	col := ui.Column(c.Key("caption")).Absolute().Left(0).Right(0).Bottom(0).Padding(64*sc, 96*sc, bottom*sc, left*sc).Gap(4*sc).
-		Opacity(alpha*a.panelOpacityValue()).Translate(0, (1-alpha)*8).
+		Opacity(alpha*overlayFactor(a.captionOpacity)).Translate(0, (1-alpha)*8).
 		Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.55), 180)
 	compact := stageH < 100
 	if compact {
@@ -2761,7 +2760,7 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 	if alpha <= 0.01 && !active {
 		return
 	}
-	sc := a.panelScaleValue()
+	sc := overlayFactor(a.barScale)
 	live := s.v.Live != nil
 	local := isLocalVideo(s.v)
 	canSkipLive := live && len(a.pages) > 0 && !a.cur().isLiveOnly()
@@ -2773,7 +2772,7 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 		shown = time.Duration(float64(of) * float64(a.dragAt))
 	}
 	col := ui.Column(c.Key("controls")).Bind(handle).Shrink(0).
-		Opacity(alpha*a.panelOpacityValue()).Translate(0, (1-alpha)*8).
+		Opacity(alpha*overlayFactor(a.barOpacity)).Translate(0, (1-alpha)*8).
 		Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.5), 180)
 	if !active {
 		col.PassThrough()
@@ -3607,7 +3606,7 @@ var uiScales = []float32{0.9, 1, 1.1, 1.25, 1.5}
 // zoomScale is 界面大小, 1 unless chosen.
 func (a *app) zoomScale() float32 { return onOff(a.uiScale > 0, a.uiScale, 1) }
 
-// 播放组件大小与不透明度 sliders' bounds; 0 keeps the default (100%).
+// overlay 大小/不透明度 sliders' bounds; 0 keeps the default (100%).
 const (
 	panelScaleMin, panelScaleMax     = 0.4, 1.3
 	panelOpacityMin, panelOpacityMax = 0.3, 1.0
@@ -3627,11 +3626,8 @@ func clampPanelOpacity(v float32) float32 {
 	return min(panelOpacityMax, max(panelOpacityMin, v))
 }
 
-// panelScaleValue is 播放组件大小, 1 unless chosen.
-func (a *app) panelScaleValue() float32 { return onOff(a.panelScale > 0, a.panelScale, 1) }
-
-// panelOpacityValue is 播放组件不透明度, 1 unless chosen.
-func (a *app) panelOpacityValue() float32 { return onOff(a.panelOpacity > 0, a.panelOpacity, 1) }
+// overlayFactor is a stored overlay scale or opacity, 1 unless chosen (0 = default).
+func overlayFactor(v float32) float32 { return onOff(v > 0, v, 1) }
 
 // stepZoom moves 界面大小 d steps; 0 puts it back to 100%.
 func (a *app) stepZoom(d int) {
@@ -4342,7 +4338,7 @@ func (a *app) rail(c *ui.Context, p *page, s *slot, height, alpha float32, activ
 	case height < 618:
 		icon, gap = 28, 8
 	}
-	if sc := a.panelScaleValue(); sc != 1 {
+	if sc := overlayFactor(a.railScale); sc != 1 {
 		icon *= sc
 		gap *= sc
 	}
@@ -4355,7 +4351,7 @@ func (a *app) rail(c *ui.Context, p *page, s *slot, height, alpha float32, activ
 	} else {
 		col = ui.Column(c.Key("rail")).Right(14)
 	}
-	col.Absolute().Bottom(2).Gap(gap).AlignItems(ui.Center).Opacity(alpha * a.panelOpacityValue())
+	col.Absolute().Bottom(2).Gap(gap).AlignItems(ui.Center).Opacity(alpha * overlayFactor(a.railOpacity))
 	if !active {
 		col.PassThrough()
 	}
@@ -4386,7 +4382,7 @@ func (a *app) rail(c *ui.Context, p *page, s *slot, height, alpha float32, activ
 			// author's page and TA的作品 still do.
 			busy := a.followBusy[s.v.AuthorID]
 			followed := a.followStatus(s.v.AuthorID, s.v.AuthorFollow) > 0
-			badge := 22 * a.panelScaleValue()
+			badge := 22 * overlayFactor(a.railScale)
 			left := (avatarSize - badge) / 2
 			badgeBG, badgeBorder := ui.RGBA(34, 38, 48, 0.94), ui.RGBA(255, 255, 255, 0.75)
 			if followed && !busy {

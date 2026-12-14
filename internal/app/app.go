@@ -538,20 +538,24 @@ type app struct {
 	awaySideMin, awaySideOff         bool          // detached secondary window minimized or unfocused
 	// closeToTray keeps the app in the tray when the window closes (#33);
 	// quitting is set once a quit is under way, which closes it all the same.
-	closeToTray  bool
-	quitting     bool
-	shutdownDone bool
-	stopReleases func()
-	uiScale      float32         // 界面大小, one of uiScales; 0 for 100% (#37)
-	panelScale   float32         // 播放组件大小, 0.8..1.3; 0 for 100%
-	panelOpacity float32         // 播放组件不透明度, 0.3..1; 0 for 100%
-	uiFont       string          // 界面字体, "" for default, preset value, or custom family list (#498)
-	uiFontDraft  string          // draft text in 设置 → 外观与窗口's 自定义字体 input
-	uiFontCustom bool            // whether the 自定义字体 input row is open in Settings
-	uiFontBox    ui.Handle       // focus handle for 自定义字体 input
-	uiFontListFn func() []string // optional installed-font provider for tests; nil uses cached ui.FontFamilies()
-	tray         trayHandle
-	newTray      func() (trayHandle, error) // nil uses mygo.NewTray when a.win != nil
+	closeToTray    bool
+	quitting       bool
+	shutdownDone   bool
+	stopReleases   func()
+	uiScale        float32         // 界面大小, one of uiScales; 0 for 100% (#37)
+	railScale      float32         // 右侧操作栏大小, 0.4..1.3; 0 for 100%
+	railOpacity    float32         // 右侧操作栏不透明度, 0.3..1; 0 for 100%
+	barScale       float32         // 底部栏大小, 0.4..1.3; 0 for 100%
+	barOpacity     float32         // 底部栏不透明度, 0.3..1; 0 for 100%
+	captionScale   float32         // 文案大小, 0.4..1.3; 0 for 100%
+	captionOpacity float32         // 文案不透明度, 0.3..1; 0 for 100%
+	uiFont         string          // 界面字体, "" for default, preset value, or custom family list (#498)
+	uiFontDraft    string          // draft text in 设置 → 外观与窗口's 自定义字体 input
+	uiFontCustom   bool            // whether the 自定义字体 input row is open in Settings
+	uiFontBox      ui.Handle       // focus handle for 自定义字体 input
+	uiFontListFn   func() []string // optional installed-font provider for tests; nil uses cached ui.FontFamilies()
+	tray           trayHandle
+	newTray        func() (trayHandle, error) // nil uses mygo.NewTray when a.win != nil
 
 	heapTrimBusy atomic.Bool
 	heapTrimFn   func() // nil uses debug.FreeOSMemory when a.win != nil
