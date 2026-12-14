@@ -2482,9 +2482,11 @@ func (a *app) settingsLookBody(s *settingsUI) {
 		s.row("强调色", "自定义强调色，选「默认」跟随各模式自身配色", func() {
 			a.accentPicker(s.c)
 		})
-		overlaySizeOpacityRow(s, "rail", "右侧栏大小", "右侧栏不透明度", "调节右侧操作栏的大小", "调节右侧操作栏的透明度", &a.railScale, &a.railOpacity)
-		overlaySizeOpacityRow(s, "bar", "底部栏大小", "底部栏不透明度", "调节底部播放栏的大小", "调节底部播放栏的透明度", &a.barScale, &a.barOpacity)
-		overlaySizeOpacityRow(s, "caption", "文案大小", "文案不透明度", "调节文案与标签的大小", "调节文案与标签的透明度", &a.captionScale, &a.captionOpacity)
+		s.disclosure("overlay", "播放页叠加组件大小与不透明度", "分别调节右侧栏、底部栏、文案的大小与不透明度", "", false, &a.settingsOverlayOpen, func() {
+			overlaySizeOpacityRow(s, "rail", "右侧栏大小", "右侧栏不透明度", "调节右侧操作栏的大小", "调节右侧操作栏的透明度", &a.railScale, &a.railOpacity)
+			overlaySizeOpacityRow(s, "bar", "底部栏大小", "底部栏不透明度", "调节底部播放栏的大小", "调节底部播放栏的透明度", &a.barScale, &a.barOpacity)
+			overlaySizeOpacityRow(s, "caption", "文案大小", "文案不透明度", "调节文案与标签的大小", "调节文案与标签的透明度", &a.captionScale, &a.captionOpacity)
+		})
 		s.row("界面语言 · Language", "界面菜单与提示文字语言", func() {
 			langSegmented(c)
 		})

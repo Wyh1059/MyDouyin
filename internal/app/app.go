@@ -688,6 +688,7 @@ type app struct {
 	settingsCompOpen         bool            // collapsible 客厅电视伴侣 panel
 	settingsDAVOpen          bool            // collapsible WebDAV 云同步 panel
 	settingsSponsorOpen      bool            // collapsible B 站空降助手 panel (#278)
+	settingsOverlayOpen      bool            // collapsible 播放页叠加组件大小与不透明度 panel
 	settingsFQTTSOpen        bool            // collapsible 番茄小说听书 panel (#355)
 	sponsor                  sponsorSettings
 	settingsFile             string      // where the settings are kept, "" not to keep them
