@@ -157,6 +157,38 @@ func parsePluginAccent(raw string) ui.Color {
 	return ui.Hex("#" + s)
 }
 
+// accentPresets are the swatches the 强调色 row offers. Picking one overrides
+// every mode's own accent with that color; the 「默认」 choice clears the override.
+var accentPresets = []string{
+	"#fe2c55", // 抖音红
+	"#fb7299", // 樱花粉
+	"#0a84ff", // 海洋蓝
+	"#10b981", // 翡翠绿
+	"#7c5cff", // 葡萄紫
+	"#fa541c", // 番茄橙
+	"#ff9500", // 琥珀
+	"#8e8e93", // 石墨灰
+}
+
+// normalizeAccent returns hex if raw is a #rgb or #rrggbb color, else "" (unset).
+func normalizeAccent(raw string) string {
+	s := strings.TrimPrefix(strings.TrimSpace(raw), "#")
+	switch len(s) {
+	case 3:
+		s = string([]byte{s[0], s[0], s[1], s[1], s[2], s[2]})
+	case 6:
+	default:
+		return ""
+	}
+	for i := range len(s) {
+		ch := s[i]
+		if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')) {
+			return ""
+		}
+	}
+	return "#" + strings.ToLower(s)
+}
+
 // paletteFor returns the window palette for the given appearance and app mode
 // without mutating lightPal or darkPal. Every mode shares one ground (pure
 // black when dark), so switching modes never shifts it; each has its own
@@ -195,17 +227,18 @@ func paletteFor(dark bool, mode appMode) palette {
 }
 
 func (a *app) paletteFor(dark bool, mode appMode) palette {
+	p := paletteFor(dark, mode)
 	if mode.isPlugin() {
-		p := onOff(dark, darkPal, lightPal)
-		id := a.resolvePluginID(mode)
-		if m, ok := a.lookupPluginManifest(id); ok {
+		if m, ok := a.lookupPluginManifest(a.resolvePluginID(mode)); ok {
 			p.accent = parsePluginAccent(m.EffectiveAccent())
 		} else {
 			p.accent = defaultPluginAccent
 		}
-		return p
 	}
-	return paletteFor(dark, mode)
+	if a.orbit.accent != "" {
+		p.accent = ui.Hex(a.orbit.accent)
+	}
+	return p
 }
 
 // orbitIsDark reports whether the window is dark: as chosen, or as the system is.
@@ -241,4 +274,42 @@ func (a *app) applyThemeSource() {
 func (a *app) toggleOrbitTheme() {
 	a.orbit.theme = onOff(a.orbitIsDark(), "light", "dark")
 	a.applyThemeSource()
+}
+
+// accentPicker renders the 强调色 swatches: 「默认」 clears the override back to
+// each mode's own accent, and every swatch sets a fixed one for all modes.
+func (a *app) accentPicker(c *ui.Context) {
+	cur := a.orbit.accent
+	ui.Row(c.Key("accent")).Gap(8).AlignItems(ui.Center).Children(func() {
+		onDefault := cur == ""
+		reset := ui.ButtonBase(c.Key("accent:default")).Height(26).PaddingX(10).Radius(6).Center().FocusRing(false).
+			AccessSelected(onDefault).Label(tl("默认"))
+		switch {
+		case onDefault:
+			reset.Background(onOff(pal.dark, ui.Hex("#2c2e38"), ui.Hex("#ffffff")))
+		case reset.Hovered() || reset.FocusVisible():
+			reset.Background(pal.hover)
+		}
+		reset.Children(func() {
+			ui.Text(c, tl("默认")).FontSize(12).FontWeight(onOff(onDefault, 600, 500)).
+				TextColor(onOff(onDefault, pal.strong, pal.muted)).SingleLine()
+		})
+		if reset.Clicked() && !onDefault {
+			a.orbit.accent = ""
+		}
+		for _, hex := range accentPresets {
+			on := cur == hex
+			sw := ui.ButtonBase(c.Key("accent:"+hex)).Size(24, 24).Radius(12).Background(ui.Hex(hex)).
+				AccessSelected(on).Label(tl(hex))
+			switch {
+			case on:
+				sw.Border(2, pal.strong)
+			case sw.Hovered() || sw.FocusVisible():
+				sw.Border(2, onOff(pal.dark, ui.RGBA(255, 255, 255, 0.35), ui.RGBA(17, 20, 30, 0.28)))
+			}
+			if sw.Clicked() && !on {
+				a.orbit.accent = hex
+			}
+		}
+	})
 }

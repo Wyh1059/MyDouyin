@@ -45,6 +45,7 @@ type orbitState struct {
 	offset         int       // starting index for 「换一批」 cycling
 	pendingAdvance bool      // waiting for a freshly fetched ring before advancing
 	theme          string    // "", "light", or "dark"; "" follows system appearance
+	accent         string    // "" for each mode's own accent, else #rrggbb overriding it
 	swipeAt        time.Time // last precise trackpad scroll event time
 	scrollAt       time.Time // last committed scroll refresh time
 }

@@ -64,6 +64,7 @@ type settings struct {
 	Muted                 bool          `json:"muted"`
 	AutoUpdate            bool          `json:"autoUpdate"`
 	Theme                 string        `json:"theme,omitempty"` // "", "light", or "dark"
+	Accent                string        `json:"accent,omitempty"` // "" for each mode's accent, else #rrggbb overriding it
 	Mode                  string        `json:"mode,omitempty"`
 	StartPage             string        `json:"startPage,omitempty"`   // 抖音's launch page: "" for 引力场, "picks" or "feed" (#257)
 	ModeOrder             []string      `json:"modeOrder,omitempty"`   // the modes' order in the lists, by appMode.String; nil for appMode's (#197)
@@ -584,6 +585,7 @@ func (a *app) loadSettings(file string) {
 	a.pluginAutoUpdate = s.PluginAutoUpdate
 	reg := a.initPluginRegistryForSettingsFile(file, s.ProxyURL)
 	a.orbit.theme = s.Theme
+	a.orbit.accent = normalizeAccent(s.Accent)
 	a.mode = parseModeWith(s.Mode, reg)
 	if a.mode.isPlugin() {
 		a.activePluginID = a.resolvePluginID(a.mode)
@@ -864,6 +866,7 @@ func (a *app) current() settings {
 		Muted:                 a.muted,
 		AutoUpdate:            a.upd.auto,
 		Theme:                 a.orbit.theme,
+		Accent:                a.orbit.accent,
 		Mode:                  a.mode.String(),
 		StartPage:             a.launchPage,
 		ModeOrder:             modeOrder,
@@ -2434,6 +2437,9 @@ func (a *app) settingsLookBody(s *settingsUI) {
 				}
 				a.applyThemeSource()
 			})
+		})
+		s.row("强调色", "自定义强调色，选「默认」跟随各模式自身配色", func() {
+			a.accentPicker(s.c)
 		})
 		s.row("界面语言 · Language", "界面菜单与提示文字语言", func() {
 			langSegmented(c)
