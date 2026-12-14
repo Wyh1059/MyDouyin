@@ -690,9 +690,10 @@ func (a *app) localCaption(c *ui.Context, s *slot, stageH, alpha float32, active
 	if alpha <= 0.01 && !active {
 		return false
 	}
+	sc := a.panelScaleValue()
 	path := localVideoPath(s.v)
-	col := ui.Column(c.Key("caption")).Absolute().Left(0).Right(0).Bottom(0).Padding(64, 96, 44+18+6, 18).Gap(6).
-		Opacity(alpha).Translate(0, (1-alpha)*8).Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.55), 180)
+	col := ui.Column(c.Key("caption")).Absolute().Left(0).Right(0).Bottom(0).Padding(64*sc, 96*sc, (44+18+6)*sc, 18*sc).Gap(6*sc).
+		Opacity(alpha*a.panelOpacityValue()).Translate(0, (1-alpha)*8).Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.55), 180)
 	if !active {
 		col.PassThrough()
 	}
@@ -701,20 +702,20 @@ func (a *app) localCaption(c *ui.Context, s *slot, stageH, alpha float32, active
 	hovered := false
 	col.Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconFolder).Size(15, 15).TextColor(white)
-			ui.Text(c, tl(filepath.Base(filepath.Dir(path)))).FontSize(16).FontWeight(700).TextColor(white).TextShadow(0, 1, 2, shadow).SingleLine().Shrink(1).MinWidth(0)
-			ui.Text(c, tl(fmt.Sprintf("· 播放 %d 次", st.Plays))).FontSize(12.5).TextColor(ui.RGBA(255, 255, 255, 0.6))
+			ui.Icon(c, iconFolder).Size(15*sc, 15*sc).TextColor(white)
+			ui.Text(c, tl(filepath.Base(filepath.Dir(path)))).FontSize(16*sc).FontWeight(700).TextColor(white).TextShadow(0, 1, 2, shadow).SingleLine().Shrink(1).MinWidth(0)
+			ui.Text(c, tl(fmt.Sprintf("· 播放 %d 次", st.Plays))).FontSize(12.5 * sc).TextColor(ui.RGBA(255, 255, 255, 0.6))
 		})
 		if len(st.Categories) > 0 {
-			ui.Row(c).Gap(6).Children(func() {
+			ui.Row(c).Gap(6 * sc).Children(func() {
 				for _, name := range st.Categories {
-					ui.Row(c.Key("cat:" + name)).Height(22).PaddingX(8).Radius(6).AlignItems(ui.Center).Background(ui.RGBA(255, 255, 255, 0.16)).Children(func() {
-						ui.Text(c, tl(name)).FontSize(12).FontWeight(500).TextColor(white).SingleLine()
+					ui.Row(c.Key("cat:" + name)).Height(22 * sc).PaddingX(8 * sc).Radius(6).AlignItems(ui.Center).Background(ui.RGBA(255, 255, 255, 0.16)).Children(func() {
+						ui.Text(c, tl(name)).FontSize(12 * sc).FontWeight(500).TextColor(white).SingleLine()
 					})
 				}
 			})
 		}
-		a.captionDesc(c, a.cur(), s, s.v.Desc, true, stageH, &hovered)
+		a.captionDesc(c, a.cur(), s, s.v.Desc, true, stageH, &hovered, sc)
 	})
 	return hovered || col.Hovered()
 }

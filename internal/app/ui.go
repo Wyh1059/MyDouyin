@@ -2394,13 +2394,14 @@ func (a *app) stageTopOverlay(c *ui.Context, alpha float32, active bool) bool {
 	if alpha <= 0.01 && !active {
 		return false
 	}
+	sc := a.panelScaleValue()
 	padL, padR := a.windowButtonsInset(c, 16)
 	row := ui.Row(c.Key("stage-top")).Absolute().Top(0).Left(0).Right(0).Padding(14, padR, 28, padL).Gap(10).
-		AlignItems(ui.Center).Opacity(alpha).PassThrough().
+		AlignItems(ui.Center).Opacity(alpha*a.panelOpacityValue()).PassThrough().
 		Gradient(ui.RGBA(0, 0, 0, 0.56), ui.RGBA(0, 0, 0, 0), 180)
 	hovered := false
 	row.Children(func() {
-		back := iconButton(c.Key("theater-back"), iconBack, 18, white, "退出网页全屏")
+		back := iconButton(c.Key("theater-back"), iconBack, 18*sc, white, "退出网页全屏")
 		if !active {
 			back.PassThrough()
 		}
@@ -2543,6 +2544,7 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 	if isLocalVideo(s.v) {
 		return a.localCaption(c, s, stageH, alpha, active)
 	}
+	sc := a.panelScaleValue()
 	left, bottom := float32(18), float32(6)
 	if a.mode == modeDouyin && s.v.Live == nil && !s.v.IsAlbum() {
 		if a.theater && stageH < 240 && (active || alpha > 0.01) {
@@ -2558,8 +2560,8 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 	} else if alpha <= 0.01 && !active {
 		return false
 	}
-	col := ui.Column(c.Key("caption")).Absolute().Left(0).Right(0).Bottom(0).Padding(64, 96, bottom, left).Gap(4).
-		Opacity(alpha).Translate(0, (1-alpha)*8).
+	col := ui.Column(c.Key("caption")).Absolute().Left(0).Right(0).Bottom(0).Padding(64*sc, 96*sc, bottom*sc, left*sc).Gap(4*sc).
+		Opacity(alpha*a.panelOpacityValue()).Translate(0, (1-alpha)*8).
 		Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.55), 180)
 	compact := stageH < 100
 	if compact {
@@ -2577,7 +2579,7 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 				hovered = true
 			}
 			b.Children(func() {
-				t := ui.Text(c, tl(name)).SingleLine().Shrink(1).MinWidth(0).FontSize(16).FontWeight(700).TextColor(white).TextShadow(0, 1, 2, ui.RGBA(0, 0, 0, 0.4))
+				t := ui.Text(c, tl(name)).SingleLine().Shrink(1).MinWidth(0).FontSize(16*sc).FontWeight(700).TextColor(white).TextShadow(0, 1, 2, ui.RGBA(0, 0, 0, 0.4))
 				if b.Hovered() {
 					t.Underline()
 				}
@@ -2589,10 +2591,10 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 			if s.v.Live != nil {
 				when = "直播中"
 			}
-			ui.Text(c, tl("· "+when)).FontSize(12.5).TextColor(ui.RGBA(255, 255, 255, 0.6))
+			ui.Text(c, tl("· "+when)).FontSize(12.5 * sc).TextColor(ui.RGBA(255, 255, 255, 0.6))
 			if compact && s.v.Mix.ID != "" {
 				b := ui.ButtonBase(c.Key("mix")).Label(tl("合集：" + s.v.Mix.Name)).PaddingX(6).FocusRing(false)
-				b.Children(func() { ui.Icon(c, iconLayers).Size(16, 16).TextColor(white) })
+				b.Children(func() { ui.Icon(c, iconLayers).Size(16*sc, 16*sc).TextColor(white) })
 				hovered = hovered || b.Hovered()
 				if b.Clicked() {
 					a.toggleVideoSheet(s, sheetTabMix)
@@ -2610,7 +2612,7 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 		if !compact && s.v.Mix.ID != "" {
 			stageH -= 38
 		}
-		a.captionDesc(c, p, s, descText, a.isTikTok(), stageH, &hovered)
+		a.captionDesc(c, p, s, descText, a.isTikTok(), stageH, &hovered, sc)
 		if translate {
 			label := "查看翻译"
 			switch {
@@ -2624,7 +2626,7 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 				hovered = true
 			}
 			tb.Children(func() {
-				t := ui.Text(c, tl(label)).FontSize(12.5).FontWeight(500).TextColor(ui.RGBA(255, 255, 255, 0.78)).
+				t := ui.Text(c, tl(label)).FontSize(12.5*sc).FontWeight(500).TextColor(ui.RGBA(255, 255, 255, 0.78)).
 					TextShadow(0, 1, 2, ui.RGBA(0, 0, 0, 0.4))
 				if tb.Hovered() {
 					t.Underline()
@@ -2642,15 +2644,15 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 			if m.Updated > 0 {
 				text += fmt.Sprintf("，更新至第%d集", m.Updated)
 			}
-			b := ui.ButtonBase(c.Key("mix")).AlignSelf(ui.Start).Height(30).PaddingX(12).Gap(6).Radius(8).AlignItems(ui.Center).FocusRing(false).Label(tl("合集："+m.Name)).Margin(4, 0, 0, 0)
+			b := ui.ButtonBase(c.Key("mix")).AlignSelf(ui.Start).Height(30*sc).PaddingX(12*sc).Gap(6*sc).Radius(8).AlignItems(ui.Center).FocusRing(false).Label(tl("合集："+m.Name)).Margin(4*sc, 0, 0, 0)
 			bg := ui.RGBA(255, 255, 255, 0.14)
 			if b.Hovered() {
 				hovered = true
 				bg = ui.RGBA(255, 255, 255, 0.22)
 			}
 			b.Background(bg).Children(func() {
-				ui.Icon(c, iconLayers).Size(14, 14).TextColor(white)
-				ui.Text(c, tl(text)).FontSize(12.5).FontWeight(500).TextColor(white).SingleLine()
+				ui.Icon(c, iconLayers).Size(14*sc, 14*sc).TextColor(white)
+				ui.Text(c, tl(text)).FontSize(12.5 * sc).FontWeight(500).TextColor(white).SingleLine()
 			})
 			if b.Clicked() { // 合集 beside the video, as the avatar opens TA的作品 (#266)
 				a.toggleVideoSheet(s, sheetTabMix)
@@ -2663,21 +2665,21 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 // captionDesc renders a short-video caption over the bottom of the stage:
 // clamped to 2 lines by default with an 展开 button when truncated, unfolding
 // into a bounded scrollable box with a 收起 button (#424).
-func (a *app) captionDesc(c *ui.Context, p *page, s *slot, descText string, plain bool, stageH float32, hovered *bool) {
+func (a *app) captionDesc(c *ui.Context, p *page, s *slot, descText string, plain bool, stageH float32, hovered *bool, sc float32) {
 	if strings.TrimSpace(descText) == "" {
 		return
 	}
 	captionInk := ui.RGBA(255, 255, 255, 0.88)
 	draw := func(key string, lines int) ui.Element {
 		if plain {
-			el := ui.Text(c.Key(key), tl(descText)).FontSize(14).TextColor(captionInk).
+			el := ui.Text(c.Key(key), tl(descText)).FontSize(14*sc).TextColor(captionInk).
 				TextShadow(0, 1, 2, ui.RGBA(0, 0, 0, 0.4)).Selectable()
 			if lines > 0 {
 				el.MaxLines(lines)
 			}
 			return el
 		}
-		return a.descTextAt(c, key, p, s, descText, 14, lines, captionInk, white, hovered)
+		return a.descTextAt(c, key, p, s, descText, 14*sc, lines, captionInk, white, hovered)
 	}
 	a.descScrollHit = false
 	paraKey := "caption-desc:" + s.v.ID
@@ -2692,7 +2694,7 @@ func (a *app) captionDesc(c *ui.Context, p *page, s *slot, descText string, plai
 			if compact {
 				para.Grow(1).Basis(0).MinWidth(0)
 			}
-			if para.Truncated() && captionToggleButton(c, "caption-expand:"+s.v.ID, "展开", hovered) {
+			if para.Truncated() && captionToggleButton(c, "caption-expand:"+s.v.ID, "展开", hovered, sc) {
 				s.descOpen = true
 				s.descScroll = ui.ScrollState{}
 			}
@@ -2733,22 +2735,22 @@ func (a *app) captionDesc(c *ui.Context, p *page, s *slot, descText string, plai
 		scroll.AlignItems(ui.Stretch).TrackScroll(&s.descScroll).Children(func() {
 			draw(paraKey+":open", 0)
 		})
-		if captionToggleButton(c, "caption-collapse:"+s.v.ID, "收起", hovered) {
+		if captionToggleButton(c, "caption-collapse:"+s.v.ID, "收起", hovered, sc) {
 			s.descOpen = false
 			s.descScroll = ui.ScrollState{}
 		}
 	})
 }
 
-func captionToggleButton(c *ui.Context, key, label string, hovered *bool) bool {
-	btn := ui.ButtonBase(c.Key(key)).Height(22).PaddingX(8).Radius(6).AlignItems(ui.Center).
+func captionToggleButton(c *ui.Context, key, label string, hovered *bool, sc float32) bool {
+	btn := ui.ButtonBase(c.Key(key)).Height(22 * sc).PaddingX(8 * sc).Radius(6).AlignItems(ui.Center).
 		AlignSelf(ui.Start).FocusRing(false).Label(tl(label))
 	over := btn.Hovered()
 	if over && hovered != nil {
 		*hovered = true
 	}
 	btn.Background(ui.RGBA(255, 255, 255, onOff[float32](over, 0.24, 0.14))).Children(func() {
-		ui.Text(c, tl(label)).FontSize(12).FontWeight(600).TextColor(white).
+		ui.Text(c, tl(label)).FontSize(12*sc).FontWeight(600).TextColor(white).
 			TextShadow(0, 1, 2, ui.RGBA(0, 0, 0, 0.4)).SingleLine()
 	})
 	return btn.Clicked()
@@ -3607,7 +3609,7 @@ func (a *app) zoomScale() float32 { return onOff(a.uiScale > 0, a.uiScale, 1) }
 
 // 播放组件大小与不透明度 sliders' bounds; 0 keeps the default (100%).
 const (
-	panelScaleMin, panelScaleMax     = 0.8, 1.3
+	panelScaleMin, panelScaleMax     = 0.4, 1.3
 	panelOpacityMin, panelOpacityMax = 0.3, 1.0
 )
 
