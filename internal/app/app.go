@@ -657,9 +657,10 @@ type app struct {
 	awake        func()
 	awakeDisplay bool
 
-	listen   bool    // 听抖音: the cover in the picture's place, the sound on
-	moreOpen bool    // the rail's 更多 menu
-	upd      updates // checking for new versions and installing them (update.go)
+	listen   bool              // 听抖音: the cover in the picture's place, the sound on
+	moreOpen bool              // the rail's 更多 menu
+	upd      updates           // checking for new versions and installing them (update.go)
+	upstream upstreamSyncState // 同步作者更新: merging and rebuilding from the author's repo (upstream_sync.go)
 
 	// sendWatched tells Douyin a video was watched; a test puts its own (watched.go).
 	sendWatched    func(id, authorUID string, awemeType int) error
@@ -689,6 +690,7 @@ type app struct {
 	settingsDAVOpen          bool            // collapsible WebDAV 云同步 panel
 	settingsSponsorOpen      bool            // collapsible B 站空降助手 panel (#278)
 	settingsOverlayOpen      bool            // collapsible 播放页叠加组件大小与不透明度 panel
+	settingsUpstreamOpen     bool            // collapsible 同步设置（源码目录 / Go 工具链 / 上游仓库） panel
 	settingsFQTTSOpen        bool            // collapsible 番茄小说听书 panel (#355)
 	sponsor                  sponsorSettings
 	settingsFile             string      // where the settings are kept, "" not to keep them
@@ -6291,7 +6293,9 @@ func Run() error {
 		a.resumeLaunch(os.Args[1:])
 		a.applyLaunchCLI(os.Args[1:])
 		cliQueue.attach(a)
+		cleanUpstreamLeftovers()
 		a.watchUpdates()
+		a.watchUpstreamSync()
 		a.watchPluginUpdates()
 		mygo.Theme.OnUpdated(func() { a.post(func() {}) })
 		if dir := os.Getenv("DY_SHOT"); dir != "" {

@@ -71,6 +71,10 @@ type settings struct {
 	BarOpacity            float32       `json:"barOpacity,omitempty"`     // 底部栏不透明度: 0.3..1, 0 for 100%
 	CaptionScale          float32       `json:"captionScale,omitempty"`   // 文案大小: 0.4..1.3, 0 for 100%
 	CaptionOpacity        float32       `json:"captionOpacity,omitempty"` // 文案不透明度: 0.3..1, 0 for 100%
+	SyncAuto              bool          `json:"syncAuto"`                 // check the author's repo on launch and every 6 hours
+	SyncRepo              string        `json:"syncRepo,omitempty"`       // upstream repo; "" for margbug01/MyDouyin
+	SyncSourceDir         string        `json:"syncSourceDir,omitempty"`  // local checkout; "" resolves from the executable
+	SyncGoPath            string        `json:"syncGoPath,omitempty"`     // go toolchain; "" resolves from PATH or .tools
 	Mode                  string        `json:"mode,omitempty"`
 	StartPage             string        `json:"startPage,omitempty"`   // 抖音's launch page: "" for 引力场, "picks" or "feed" (#257)
 	ModeOrder             []string      `json:"modeOrder,omitempty"`   // the modes' order in the lists, by appMode.String; nil for appMode's (#197)
@@ -250,6 +254,17 @@ func (s settings) equal(other settings) bool {
 		normalizeBoostRate(s.BoostRate) == normalizeBoostRate(other.BoostRate) &&
 		s.Muted == other.Muted &&
 		s.AutoUpdate == other.AutoUpdate &&
+		s.SyncAuto == other.SyncAuto &&
+		s.SyncRepo == other.SyncRepo &&
+		s.SyncSourceDir == other.SyncSourceDir &&
+		s.SyncGoPath == other.SyncGoPath &&
+		s.Accent == other.Accent &&
+		s.RailScale == other.RailScale &&
+		s.RailOpacity == other.RailOpacity &&
+		s.BarScale == other.BarScale &&
+		s.BarOpacity == other.BarOpacity &&
+		s.CaptionScale == other.CaptionScale &&
+		s.CaptionOpacity == other.CaptionOpacity &&
 		s.Theme == other.Theme &&
 		s.Mode == other.Mode &&
 		s.StartPage == other.StartPage &&
@@ -339,7 +354,7 @@ func (s settings) equal(other settings) bool {
 
 // defaultSettings are a first launch's. HGDirect stays nil so unmarshaling
 // cannot mutate a shared pointer and absent values default to true.
-var defaultSettings = settings{Danmaku: true, Volume: 1, PlaybackSpeed: 1, AutoUpdate: true}
+var defaultSettings = settings{Danmaku: true, Volume: 1, PlaybackSpeed: 1, AutoUpdate: true, SyncAuto: true}
 
 // settingsFile is where they are kept; "" without a configuration
 // directory, as in a test.
@@ -592,6 +607,10 @@ func (a *app) loadSettings(file string) {
 	reg := a.initPluginRegistryForSettingsFile(file, s.ProxyURL)
 	a.orbit.theme = s.Theme
 	a.orbit.accent = normalizeAccent(s.Accent)
+	a.upstream.auto = s.SyncAuto
+	a.upstream.repo = strings.TrimSpace(s.SyncRepo)
+	a.upstream.sourceDir = strings.TrimSpace(s.SyncSourceDir)
+	a.upstream.goPath = strings.TrimSpace(s.SyncGoPath)
 	a.mode = parseModeWith(s.Mode, reg)
 	if a.mode.isPlugin() {
 		a.activePluginID = a.resolvePluginID(a.mode)
@@ -877,6 +896,10 @@ func (a *app) current() settings {
 		BoostRate:             onOff(boostRate == defaultBoostRate, 0, boostRate),
 		Muted:                 a.muted,
 		AutoUpdate:            a.upd.auto,
+		SyncAuto:              a.upstream.auto,
+		SyncRepo:              a.upstream.repo,
+		SyncSourceDir:         a.upstream.sourceDir,
+		SyncGoPath:            a.upstream.goPath,
 		Theme:                 a.orbit.theme,
 		Accent:                a.orbit.accent,
 		Mode:                  a.mode.String(),
@@ -2809,6 +2832,9 @@ func (a *app) settingsAboutBody(s *settingsUI) {
 	})
 	s.group("关于与更新", func() {
 		a.updateRows(c, s.row)
+	})
+	s.group("同步作者更新", func() {
+		a.upstreamSyncRows(c, s.row, s.disclosure)
 	})
 }
 

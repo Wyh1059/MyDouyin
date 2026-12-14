@@ -927,6 +927,7 @@ func (a *app) accountRow(c *ui.Context, tab, label string, icon *ui.SVG, value s
 func (a *app) windowTopControls(c *ui.Context, compact bool) {
 	if !compact {
 		a.updatePill(c)
+		a.upstreamPill(c)
 	}
 	dark := a.orbitIsDark()
 	themeIcon := onOff(dark, iconSun, iconMoon)
@@ -980,6 +981,7 @@ func (a *app) topRight(c *ui.Context) {
 	row.Children(func() {
 		if !horizSplit {
 			a.updatePill(c)
+			a.upstreamPill(c)
 			ui.Box(c.Key("top-dl-wrap")).Children(func() {
 				active := a.hasActiveDownloads()
 				if iconButton(c.Key("top-downloads"), iconDownload, 16, onOff(active, pal.accent, pal.muted), "下载列表").Clicked() {
