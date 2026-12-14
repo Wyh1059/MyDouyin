@@ -279,7 +279,13 @@ func upstreamMerge(ctx context.Context, root, repo string) error {
 // the tail of the output for a failure.
 func goBuildUpstream(ctx context.Context, root, goExe, out string) error {
 	_ = os.Remove(out)
-	cmd := exec.CommandContext(ctx, goExe, "build", "-o", out, ".")
+	args := []string{"build", "-o", out}
+	if runtime.GOOS == "windows" {
+		// Without the GUI subsystem the rebuilt app opens a console window.
+		args = append(args, "-ldflags", "-H=windowsgui")
+	}
+	args = append(args, ".")
+	cmd := exec.CommandContext(ctx, goExe, args...)
 	cmd.Dir = root
 	cmd.Env = upstreamGoEnv(root)
 	combined, err := cmd.CombinedOutput()
