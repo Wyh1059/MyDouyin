@@ -4338,7 +4338,8 @@ func (a *app) rail(c *ui.Context, p *page, s *slot, height, alpha float32, activ
 	case height < 618:
 		icon, gap = 28, 8
 	}
-	if sc := overlayFactor(a.railScale); sc != 1 {
+	sc := overlayFactor(a.railScale)
+	if sc != 1 {
 		icon *= sc
 		gap *= sc
 	}
@@ -4405,7 +4406,7 @@ func (a *app) rail(c *ui.Context, p *page, s *slot, height, alpha float32, activ
 			}
 		})
 		action := func(key string, ic *ui.SVG, label, text string, color ui.Color) ui.Element {
-			return railAction(c, key, ic, icon, label, text, color)
+			return railAction(c, key, ic, icon, label, text, color, sc)
 		}
 		shares := count(s.v.Shares)
 		if s.v.Live == nil { // a room has no counts, nor comments the client reads
@@ -4463,7 +4464,7 @@ func (a *app) rail(c *ui.Context, p *page, s *slot, height, alpha float32, activ
 
 // railAction is a button of the rail: its icon in a circle, and its count
 // under it, which a press on takes too, as Douyin's.
-func railAction(c *ui.Context, key string, ic *ui.SVG, icon float32, label, text string, color ui.Color) ui.Element {
+func railAction(c *ui.Context, key string, ic *ui.SVG, icon float32, label, text string, color ui.Color, sc float32) ui.Element {
 	b := ui.ButtonBase(c.Key(key)).Column().Gap(2).AlignItems(ui.Center).Label(tl(label)).TextColor(color).FocusRing(false)
 	bg := ui.Transparent
 	if b.Hovered() {
@@ -4473,7 +4474,7 @@ func railAction(c *ui.Context, key string, ic *ui.SVG, icon float32, label, text
 	return b.Children(func() {
 		ui.Box(c).Size(icon+16, icon+16).Center().Radius(999).Background(bg).Children(func() { pressedIcon(c, b, ic, icon) })
 		if text != "" {
-			ui.Text(c, tl(text)).FontSize(14).FontWeight(600).TextColor(ui.RGBA(255, 255, 255, 0.9)).TextShadow(0, 1, 3, ui.RGBA(0, 0, 0, 0.45)).SingleLine()
+			ui.Text(c, tl(text)).FontSize(14*sc).FontWeight(600).TextColor(ui.RGBA(255, 255, 255, 0.9)).TextShadow(0, 1, 3, ui.RGBA(0, 0, 0, 0.45)).SingleLine()
 		}
 	})
 }

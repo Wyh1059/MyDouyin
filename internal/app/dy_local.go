@@ -724,27 +724,28 @@ func (a *app) localCaption(c *ui.Context, s *slot, stageH, alpha float32, active
 // moving its file to the trash, and back to the cards.
 func (a *app) localRail(c *ui.Context, s *slot, icon, gap, alpha float32, active bool) bool {
 	l := &a.lv
-	col := ui.Column(c.Key("rail")).Absolute().Right(14).Bottom(64).Gap(gap).AlignItems(ui.Center).Opacity(alpha)
+	sc := overlayFactor(a.railScale)
+	col := ui.Column(c.Key("rail")).Absolute().Right(14).Bottom(64).Gap(gap).AlignItems(ui.Center).Opacity(alpha * overlayFactor(a.railOpacity))
 	if !active {
 		col.PassThrough()
 	}
 	col.Children(func() {
-		if railAction(c, "like", iconHeartFill, icon, onOff(s.v.Liked, "取消喜欢", "喜欢"), "喜欢", onOff(s.v.Liked, vid.accent, white)).Clicked() {
+		if railAction(c, "like", iconHeartFill, icon, onOff(s.v.Liked, "取消喜欢", "喜欢"), "喜欢", onOff(s.v.Liked, vid.accent, white), sc).Clicked() {
 			a.toggleLocal(s, false)
 		}
-		if railAction(c, "collects", iconStar, icon, onOff(s.v.Saved, "取消收藏", "收藏"), "收藏", onOff(s.v.Saved, starColor, white)).Clicked() {
+		if railAction(c, "collects", iconStar, icon, onOff(s.v.Saved, "取消收藏", "收藏"), "收藏", onOff(s.v.Saved, starColor, white), sc).Clicked() {
 			a.toggleLocal(s, true)
 		}
 		in := len(l.store.Videos[localVideoPath(s.v)].Categories) > 0
-		cat := railAction(c, "local-category", iconTag, icon, "设置分类", "分类", onOff(in || l.catOpen, vid.accent, white))
+		cat := railAction(c, "local-category", iconTag, icon, "设置分类", "分类", onOff(in || l.catOpen, vid.accent, white), sc)
 		if cat.Clicked() {
 			l.catOpen = !l.catOpen
 		}
 		a.localCategoryMenu(c, cat, s)
-		if railAction(c, "local-trash", iconTrash, icon, onOff(runtime.GOOS == "darwin", "移入废纸篓", "移入回收站"), "删除", white).Clicked() {
+		if railAction(c, "local-trash", iconTrash, icon, onOff(runtime.GOOS == "darwin", "移入废纸篓", "移入回收站"), "删除", white, sc).Clicked() {
 			a.askTrashLocal(s)
 		}
-		if railAction(c, "local-overview", iconGrid, icon, "全部视频", "总览", white).Clicked() {
+		if railAction(c, "local-overview", iconGrid, icon, "全部视频", "总览", white, sc).Clicked() {
 			a.back()
 		}
 	})
