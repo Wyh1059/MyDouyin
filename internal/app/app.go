@@ -6193,6 +6193,11 @@ func Run() error {
 		if f := stallFile(); f != "" {
 			go watchMainThread(context.Background(), func(fn func()) { go mygo.RunOnMain(fn) }, f, mainStallAfter)
 		}
+		// A plain `go build` carries no icon resource (mygo build embeds one),
+		// so give the windows the embedded icon for the taskbar and title bar.
+		if runtime.GOOS != "darwin" && isDevBuild() {
+			_ = mygo.App.Dock.SetIcon(logoPNG)
+		}
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     tl(a.windowTitle()),
 			Hidden:    os.Getenv("DY_LIVE_WRITE") != "",
