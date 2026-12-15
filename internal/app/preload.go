@@ -108,7 +108,7 @@ func (a *app) prewarmSlot(s *slot) {
 	if s == nil || s.v.Live != nil || s.opened() || len(s.photos()) > 0 {
 		return
 	}
-	rawURL := videoQuality(s.v, a.quality).URL
+	rawURL := videoQuality(s.v, a.effectiveQuality()).URL
 	if !strings.HasPrefix(rawURL, "https://") && !strings.HasPrefix(rawURL, "http://") {
 		return
 	}
@@ -127,7 +127,7 @@ func (a *app) prewarmListHead(p *page, start, maxCount int) {
 		if s == nil || s.v.Live != nil || s.opened() || len(s.photos()) > 0 {
 			continue
 		}
-		rawURL := videoQuality(s.v, a.quality).URL
+		rawURL := videoQuality(s.v, a.effectiveQuality()).URL
 		if !strings.HasPrefix(rawURL, "https://") && !strings.HasPrefix(rawURL, "http://") {
 			continue
 		}
@@ -166,7 +166,7 @@ func (a *app) preloadNextVideo(p *page) {
 		return
 	}
 	if sp, ok := current.vp.(*streamPlayer); ok && sp.engine != nil && a.mode == modeDouyin && !sp.preloadReady {
-		if !a.preload.matches(next, videoQuality(next.v, a.quality).URL) || !a.preload.asset.Ready() {
+		if !a.preload.matches(next, videoQuality(next.v, a.effectiveQuality()).URL) || !a.preload.asset.Ready() {
 			a.preload.close()
 		}
 		return
@@ -189,7 +189,7 @@ func (a *app) preloadNextVideo(p *page) {
 		a.preload.close()
 		return
 	}
-	vq := videoQuality(next.v, a.quality)
+	vq := videoQuality(next.v, a.effectiveQuality())
 	url := vq.URL
 	if a.preload.matches(next, url) {
 		return

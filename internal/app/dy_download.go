@@ -374,7 +374,7 @@ func (a *app) runDownload(j *dyDownloadJob) {
 	client, clientErr := a.dyClient(j.Platform)
 	ctx, cancel := context.WithCancel(context.Background())
 	j.cancel, j.queued, j.status, j.Completed, j.Error = cancel, false, "正在准备下载…", false, ""
-	s, v, quality, dst, id, album := j.s, j.v, a.quality, j.Dst, j.ID, j.Album
+	s, v, quality, dst, id, album := j.s, j.v, a.effectiveQuality(), j.Dst, j.ID, j.Album
 	sidecarOpts := a.downloadSidecarOpts()
 	toastID := "save:" + dst
 	if s != nil {

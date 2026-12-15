@@ -466,6 +466,7 @@ func (a *app) view(c *ui.Context) {
 	}
 	a.syncClip() // as the slideshow moved on, or the mode changed
 	a.syncAwake()
+	a.syncNowPlaying()
 	t.Accent, t.AccentText = pal.accent, white
 	t.Inverse, t.InverseText = onOff(pal.dark, white, ui.Hex("#11141e")), onOff(pal.dark, ui.Hex("#11141e"), white) // toasts': by default the text is the Background, clear here
 	t.Selection = pal.accent.Alpha(0.35)
@@ -2299,7 +2300,7 @@ func (a *app) stage(c *ui.Context, p *page) {
 				}
 			}
 		}
-		if !a.clear && !a.pipOn && !s.v.IsAlbum() && (s.v.Live == nil || !a.paused) { // 小窗 flies them meanwhile
+		if !a.clear && !a.pipOn && !a.dmHidden(a.shortMode()) && !s.v.IsAlbum() && (s.v.Live == nil || !a.paused) { // 小窗 flies them meanwhile
 			isLive := s.v.Live != nil && a.liveChat != nil
 			clock := func(late time.Duration) time.Duration { // as at: the player's, read again as each frame paints, at the frame's time
 				if s.vp == nil {
@@ -2575,6 +2576,9 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 	}
 	hovered := false
 	col.Children(func() {
+		if s.coCreatorsOpen && len(s.v.CoCreators) > 0 {
+			hovered = a.coCreatorList(c, p, s.v.CoCreators) || hovered
+		}
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			name := "@" + s.v.Author
 			b := ui.ButtonBase(c.Key("author")).Shrink(1).MinWidth(0).FocusRing(false).Label(tl(name))
@@ -2589,6 +2593,18 @@ func (a *app) caption(c *ui.Context, p *page, s *slot, stageH, alpha float32, ac
 			})
 			if b.Clicked() {
 				a.openAuthorHandle(p, s.v.Author, s.v.AuthorID, s.v.AuthorHandle)
+			}
+			if n := len(s.v.CoCreators); n > 0 {
+				cb := ui.ButtonBase(c.Key("co-creators")).Height(22).PaddingX(8).Radius(11).Center().FocusRing(false).Shrink(0).
+					Label(tl(onOff(s.coCreatorsOpen, "收起共创作者", "查看共创作者")))
+				cb.Background(ui.RGBA(255, 255, 255, onOff[float32](cb.Hovered() || s.coCreatorsOpen, 0.28, 0.16)))
+				cb.Children(func() {
+					ui.Text(c, tl(fmt.Sprintf("共创 %d", n))).FontSize(12).FontWeight(600).TextColor(white).SingleLine()
+				})
+				hovered = hovered || cb.Hovered()
+				if cb.Clicked() {
+					s.coCreatorsOpen = !s.coCreatorsOpen
+				}
 			}
 			when := ago(s.v.Created, time.Now())
 			if s.v.Live != nil {
@@ -2841,7 +2857,7 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 					ui.Box(c).Size(7, 7).Radius(4).Background(vid.accent)
 					ui.Text(c, tl("直播中 · "+s.v.Live.Viewers+" 人在看")).FontSize(12 * sc).FontWeight(500).TextColor(ui.RGBA(255, 255, 255, 0.8))
 				} else {
-					ui.Text(c, tl(clock(shown)+" / "+clock(of))).FontSize(12*sc).FontWeight(500).TextColor(ui.RGBA(255, 255, 255, 0.85)).Margin(0, 6*sc, 0, 2*sc).SingleLine()
+					playerClockScaled(c, clock(shown), clock(of), sc).Margin(0, 6*sc, 0, 2*sc)
 				}
 			})
 			if compact {
@@ -2852,8 +2868,8 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 			groups[1] = group("danmaku-group").Children(func() {
 				if live {
 					if chat := a.liveChat; chat != nil {
-						if chipAt(c.Key("live-danmaku"), "弹幕", !a.dmOff, 28*sc, 12.5*sc).Clicked() {
-							a.dmOff = !a.dmOff
+						if chipAt(c.Key("live-danmaku"), "弹幕", !a.dmHidden(a.shortMode()), 28*sc, 12.5*sc).Clicked() {
+							a.toggleDanmaku(a.shortMode())
 							s.clearDanmaku()
 						}
 						a.danmakuSettingsButton(c, "live-dm-set", &a.dmSettingsOpen, func() {
@@ -2869,8 +2885,8 @@ func (a *app) controls(c *ui.Context, s *slot, at time.Duration, w, alpha float3
 					}
 				} else {
 					if !a.isTikTok() && !local {
-						if chipAt(c.Key("danmaku"), "弹幕", !a.dmOff, 28*sc, 12.5*sc).Clicked() {
-							a.dmOff = !a.dmOff
+						if chipAt(c.Key("danmaku"), "弹幕", !a.dmHidden(a.shortMode()), 28*sc, 12.5*sc).Clicked() {
+							a.toggleDanmaku(a.shortMode())
 						}
 						a.danmakuSettingsButton(c, "dm-set", &a.dmSettingsOpen, func() {
 							a.qualityOpen, a.speedOpen, a.volumeOpen, a.chaptersOpen, a.scaleOpen = false, false, false, false, false
@@ -3253,12 +3269,17 @@ func (a *app) pipView(c *ui.Context) {
 				ui.Text(c, tl(waiting)).FontSize(13).TextColor(white).PassThrough()
 			})
 		}
-		if fly != nil && (hp != nil || lcell != nil || !a.clear) {
-			paint := a.danmakuLayer
-			if lcell != nil {
-				paint = a.paintDanmakuLayer
-			}
-			paint(c, "pip-danmaku", !paused, func(w, h float32, late time.Duration, _ dmPointer) ([]dmFlying, time.Duration) {
+		dmShown := true // a MyLive cell's fly comes only while its own 弹 is on
+		switch {
+		case hp != nil:
+			dmShown = !a.dmHidden(modeHongguo)
+		case bp != nil:
+			dmShown = !a.dmHidden(modeBili)
+		case lcell == nil:
+			dmShown = !a.dmHidden(a.shortMode())
+		}
+		if fly != nil && dmShown && (hp != nil || lcell != nil || !a.clear) {
+			a.danmakuLayer(c, "pip-danmaku", !paused, func(w, h float32, late time.Duration, _ dmPointer) ([]dmFlying, time.Duration) {
 				return fly(w, h, late)
 			})
 		}
@@ -3974,6 +3995,7 @@ func (a *app) toggleFullScreen() {
 		a.theaterPrev = a.theater
 	}
 	if a.win != nil {
+		a.win.SetFullScreenMaximized(a.fullScreenMaximized)
 		a.win.SetFullScreen(on)
 	}
 	a.theater = on || a.theaterPrev
@@ -4036,6 +4058,7 @@ func (a *app) videoInput(toggle func()) func(ui.InputEvent) bool {
 // screen, and the video filling it.
 func (a *app) setFullScreen(on bool) {
 	if a.win != nil {
+		a.win.SetFullScreenMaximized(a.fullScreenMaximized)
 		a.win.SetFullScreen(on)
 	} else {
 		a.winFS = on
@@ -4237,10 +4260,14 @@ func (a *app) qualityMenu(c *ui.Context, s *slot) {
 		}
 	}
 	if !live { // what this video plays in, as 1080P with 4K chosen where it has none
-		shown = videoQuality(s.v, cur).Name
+		shown = videoQuality(s.v, a.effectiveQuality()).Name
 		if shown == "" {
-			shown = "智能"
+			shown = onOff(a.forceTopQuality, "最高画质", "智能")
 		}
+	}
+	selected := shown
+	if !live && a.forceTopQuality {
+		selected = "最高画质"
 	}
 	b := chip(c.Key("quality"), shown, shown != "智能")
 	b.Label(tl("清晰度：" + shown))
@@ -4252,20 +4279,33 @@ func (a *app) qualityMenu(c *ui.Context, s *slot) {
 	}
 	barMenu(c, "quality-menu", b, &a.qualityOpen, 96, func() {
 		names := []string{"智能"}
+		if !live {
+			names = append(names, "最高画质")
+		}
 		for _, q := range s.v.Qualities {
 			names = append(names, q.Name)
 		}
 		for _, n := range names {
-			if choice(c, n, n == shown).Clicked() {
-				a.qualityOpen = false
-				if n != shown || (live && n != cur) {
-					if live {
-						a.setLiveQuality(n)
-					} else {
-						a.setQuality(n)
-					}
+			if !choice(c, n, n == selected).Clicked() {
+				continue
+			}
+			a.qualityOpen = false
+			if live {
+				if n != shown || n != cur {
+					a.setLiveQuality(n)
 					a.toast = "清晰度：" + n
 				}
+				continue
+			}
+			switch {
+			case n == "最高画质":
+				if !a.forceTopQuality {
+					a.setForceTopQuality(true)
+					a.toast = "清晰度：" + n
+				}
+			case n != shown || a.forceTopQuality:
+				a.setQuality(n)
+				a.toast = "清晰度：" + n
 			}
 		}
 	})
@@ -5941,8 +5981,74 @@ func chip(c *ui.Context, label string, on bool) ui.Element {
 	return chipAt(c, label, on, 28, 12.5)
 }
 
+// coCreatorList shows a video's 共创 over its author's line, each with their
+// part in it, and opens one's works as the author's name does (#760). It
+// reports whether the pointer is over one, which keeps the caption up.
+func (a *app) coCreatorList(c *ui.Context, p *page, cs []dy.CoCreator) (hovered bool) {
+	ui.Row(c.Key("co-creator-list")).Wrap().Gap(6).Children(func() {
+		for _, cc := range cs {
+			b := ui.ButtonBase(c.Key("co:"+cc.ID)).Row().Gap(6).AlignItems(ui.Center).Height(28).Padding(0, 10, 0, 4).Radius(14).
+				FocusRing(false).Cursor(ui.CursorPointer).Label(tl("@" + cc.Name))
+			b.Background(ui.RGBA(0, 0, 0, onOff[float32](b.Hovered(), 0.55, 0.38)))
+			b.Children(func() {
+				a.avatar(c, vid, cc.Avatar, cc.Name, 20)
+				ui.Text(c, tl(cc.Name)).FontSize(12.5).FontWeight(600).TextColor(white).SingleLine()
+				if cc.Role != "" {
+					ui.Text(c, tl(cc.Role)).FontSize(11.5).TextColor(ui.RGBA(255, 255, 255, 0.6)).SingleLine()
+				}
+			})
+			hovered = hovered || b.Hovered()
+			if b.Clicked() {
+				a.openAuthorHandle(p, cc.Name, cc.ID, "")
+			}
+		}
+	})
+	return hovered
+}
+
+// noticeTabs are the notification panel's tabs, 0 for 全部 (#766).
+var noticeTabs = []struct {
+	kind  dy.NoticeKind
+	label string
+}{{0, "全部"}, {dy.NoticeComment, "评论"}, {dy.NoticeLike, "点赞"}, {dy.NoticeFollow, "关注"}}
+
+// noticeRow is a row of the notification panel: a notice, and, for a like,
+// everyone who liked the same thing in it and the likes just after it (#766).
+type noticeRow struct {
+	dy.Notice
+	likers int
+}
+
+// noticeRows are the rows of the notices of kind, 0 for all: a like folds
+// into the row before it when that is a like of the same thing, counting
+// each liker once, as Douyin's own app shows them.
+func noticeRows(ns []dy.Notice, kind dy.NoticeKind) []noticeRow {
+	var rows []noticeRow
+	var seen map[string]bool // the likers of the last row
+	for _, n := range ns {
+		if kind != 0 && n.Kind != kind {
+			continue
+		}
+		last := len(rows) - 1
+		if n.Kind != dy.NoticeLike || last < 0 || rows[last].Kind != dy.NoticeLike ||
+			rows[last].VideoID != n.VideoID || rows[last].Action != n.Action || rows[last].Text != n.Text {
+			rows, seen, last = append(rows, noticeRow{Notice: n}), map[string]bool{}, last+1
+		}
+		if n.Kind != dy.NoticeLike {
+			continue
+		}
+		for _, u := range append([]dy.User{n.User}, n.Others...) {
+			if !seen[u.ID] {
+				seen[u.ID] = true
+				rows[last].likers++
+			}
+		}
+	}
+	return rows
+}
+
 // notePanel is the notifications beside the page, loaded a page at a time:
-// who, what they did, and what it was about.
+// who, what they did, and what it was about, all of them or one kind.
 func (a *app) notePanel(c *ui.Context, n *notes) {
 	ui.Column(c.Key("notes")).Width(360).Radius(12).Clip().Background(pal.raised).Children(func() {
 		listFoot(c) // under the list, the last flow child
@@ -5952,8 +6058,24 @@ func (a *app) notePanel(c *ui.Context, n *notes) {
 				a.notes = nil
 			}
 		})
-		ui.Scroll(c.Key("note-list")).Grow(1).Padding(0, 0, listFade, 0).Children(func() {
-			for i, it := range n.items {
+		ui.Row(c.Key("note-tabs")).Padding(0, 16, 6, 16).Gap(14).AlignItems(ui.Center).Children(func() {
+			for _, t := range noticeTabs {
+				on := n.kind == t.kind
+				b := ui.ButtonBase(c.Key(t.label)).Column().Gap(4).AlignItems(ui.Center).FocusRing(false).Cursor(ui.CursorPointer).
+					AccessSelected(on).Label(tl("通知分类：" + t.label))
+				b.Children(func() {
+					ui.Text(c, tl(t.label)).FontSize(13).FontWeight(onOff(on, 700, 500)).
+						TextColor(onOff(on, pal.strong, onOff(b.Hovered(), pal.text, pal.muted))).SingleLine()
+					ui.Box(c).Width(14).Height(2).Radius(1).Background(onOff(on, pal.accent, ui.Color{}))
+				})
+				if b.Clicked() {
+					n.kind = t.kind
+				}
+			}
+		})
+		rows := noticeRows(n.items, n.kind)
+		ui.Scroll(c.Key(fmt.Sprint("note-list", n.kind))).Grow(1).Padding(0, 0, listFade, 0).Children(func() {
+			for i, it := range rows {
 				ui.Row(c.Key(fmt.Sprint(i))).Padding(10, 16).Gap(10).AlignItems(ui.Start).Children(func() {
 					a.avatar(c, pal, it.User.Avatar, it.User.Name, 34)
 					ui.Column(c).Gap(4).Grow(1).Shrink(1).MinWidth(0).Children(func() {
@@ -5964,6 +6086,9 @@ func (a *app) notePanel(c *ui.Context, n *notes) {
 							})
 							if b.Clicked() {
 								a.openAuthorHandle(a.cur(), it.User.Name, it.User.ID, it.User.Handle)
+							}
+							if it.likers > 1 {
+								ui.Text(c, tl(fmt.Sprintf("等 %d 人", it.likers))).FontSize(12.5).TextColor(pal.muted).SingleLine().Shrink(0)
 							}
 							ui.Text(c, tl(it.Action)).FontSize(12.5).TextColor(pal.muted).SingleLine()
 						})
@@ -5996,7 +6121,7 @@ func (a *app) notePanel(c *ui.Context, n *notes) {
 					if ui.Button(c.Key("more"), tl("更多通知")).Clicked() {
 						a.moreNotes()
 					}
-				case len(n.items) == 0:
+				case len(rows) == 0:
 					ui.Text(c, tl("没有通知")).FontSize(12).TextColor(pal.faint)
 				}
 			})
@@ -6386,6 +6511,20 @@ func (a *app) shareCover(c *ui.Context, b ui.Element, url string, w, h, mark flo
 	})
 }
 
+// countBadge is the count of what is new at the top right of the icon button
+// before it, in a box around the two: nothing for 0, 99 at most.
+func countBadge(c *ui.Context, n int) {
+	if n <= 0 {
+		return
+	}
+	ui.Box(c).Absolute().Top(3).Right(2).MinWidth(15).Height(15).PaddingX(4).Radius(8).
+		Background(pal.accent).Center().
+		HitTest(func(float32, float32, ui.Rect) bool { return false }). // the button under it takes the click
+		Children(func() {
+			ui.Text(c, tl(fmt.Sprint(min(n, 99)))).FontSize(9.5).FontWeight(700).TextColor(white)
+		})
+}
+
 // iconButton is a borderless round button showing an icon, which a soft
 // circle marks under the pointer and which gives a little as it is
 // pressed: MySpotify's.
@@ -6470,6 +6609,27 @@ func ago(t, now time.Time) string {
 	default:
 		return fmt.Sprintf("%d年%d月%d日", t.Year(), t.Month(), t.Day())
 	}
+}
+
+// playerTime is a player's "at / of", at padded to of's h:mm:ss so the
+// text keeps its length while it plays (#782).
+func playerTime(at, of string) string {
+	if strings.Count(of, ":") > strings.Count(at, ":") {
+		at = "0:" + at
+	}
+	return at + " / " + of
+}
+
+// playerClock is a player bar's time in tabular digits: a ticking second
+// never resizes it and nudges the controls after it (#782).
+func playerClock(c *ui.Context, at, of string) ui.Element {
+	return playerClockScaled(c, at, of, 1)
+}
+
+// playerClockScaled is playerClock at the 抖音 overlay's bar scale.
+func playerClockScaled(c *ui.Context, at, of string, sc float32) ui.Element {
+	return ui.Text(c, tl(playerTime(at, of))).FontSize(12 * sc).FontWeight(500).FontFeatures("tnum").
+		TextColor(ui.RGBA(255, 255, 255, 0.85)).SingleLine()
 }
 
 // clock is a length as 07:24, or 1:02:03 past an hour.
