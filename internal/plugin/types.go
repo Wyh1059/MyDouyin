@@ -33,6 +33,7 @@ const (
 	CapDanmaku    = "danmaku"
 	CapAISearch   = "ai_search"
 	CapCookieAuth = "cookie_auth"
+	CapWebLogin   = "web_login"
 )
 
 // RuntimeConfig configures network and persistence paths for one plugin instance.
@@ -44,6 +45,7 @@ type RuntimeConfig struct {
 }
 
 type NetworkPolicy struct {
+	LoginURL     string   `json:"loginUrl,omitempty"`
 	BaseURL      string   `json:"baseUrl,omitempty"`
 	ProxyPolicy  string   `json:"proxyPolicy,omitempty"` // "direct", "proxy", "system"
 	AllowedHosts []string `json:"allowedHosts,omitempty"`
@@ -252,6 +254,9 @@ func (m Manifest) MatchOpen(text string) (itemID, rawURL, searchQuery string, ok
 	return "", foundURL, "", false
 }
 
+// ContentKindGallery opens a photo post through detail, without episode or stream requests.
+const ContentKindGallery = "gallery"
+
 type CatalogCard struct {
 	ID          string   `json:"id"`
 	WorkID      string   `json:"work_id,omitempty"`
@@ -345,8 +350,15 @@ type SeasonVariant struct {
 	Remarks string `json:"remarks,omitempty"`
 }
 
+type GalleryImage struct {
+	URL    string `json:"url"`
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
+}
+
 type WorkDetail struct {
 	Card                CatalogCard     `json:"card"`
+	Images              []GalleryImage  `json:"images,omitempty"` // reading order, for content_kind "gallery"
 	Description         string          `json:"description,omitempty"`
 	CurrentEpisodeCount int             `json:"current_episode_count,omitempty"`
 	TotalEpisodeCount   int             `json:"total_episode_count,omitempty"`

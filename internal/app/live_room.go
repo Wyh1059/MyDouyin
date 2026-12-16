@@ -77,7 +77,7 @@ func (a *app) syncLiveRoom(p *page) {
 	}
 	p.list[p.idx].clearDanmaku()
 	ctx, cancel := context.WithCancel(context.Background())
-	chat := &liveRoomView{room: room, cancel: cancel, started: time.Now(), signedIn: a.signedIn, status: "正在连接直播消息…"}
+	chat := &liveRoomView{room: room, cancel: cancel, started: time.Now(), signedIn: a.signedIn, status: "正在连接直播消息…", hidden: !a.liveCommentsOpen}
 	chat.liveWebPage = liveWebPage{webRID: room.WebRID, alive: func() bool { return a.liveChat == chat }}
 	a.liveChat = chat
 	if chat.signedIn {

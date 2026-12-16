@@ -409,6 +409,7 @@ type pluginPageKind uint8
 const (
 	pluginPageSearch pluginPageKind = iota
 	pluginPagePlayer
+	pluginPageGallery
 )
 
 var defaultPluginKindOptions = []plugin.FilterOption{
@@ -529,11 +530,12 @@ type pluginAISearchState struct {
 }
 
 type pluginPage struct {
-	kind   pluginPageKind
-	title  string
-	query  string
-	search *pluginCardList
-	player *pluginPlayer
+	kind    pluginPageKind
+	title   string
+	query   string
+	search  *pluginCardList
+	player  *pluginPlayer
+	gallery *pluginGallery
 }
 
 type pluginApp struct {
@@ -594,6 +596,8 @@ type pluginApp struct {
 	authChecked bool
 	authLoading bool
 	authInfo    plugin.AuthInfo
+	webSession  *mygo.Session
+	webLogin    *pluginWebLogin
 	authOpen    bool
 	cookieDraft string
 	cookieBox   ui.Handle
@@ -867,6 +871,12 @@ func (a *app) ensurePlugin(id string) *pluginApp {
 	if existing := a.plugins[id]; existing != nil {
 		existing.manifest = m
 		if inst != nil && existing.inst != inst {
+			if existing.webSession != nil {
+				existing.closeWebLogin()
+				existing.webSession = nil
+				existing.authInfo = plugin.AuthInfo{}
+				existing.authChecked, existing.authLoading, existing.logoutBusy = false, false, false
+			}
 			existing.inst = inst
 			existing.hist = hist
 		}
@@ -907,6 +917,7 @@ func (a *app) pluginSuspend(id string) {
 		return
 	}
 	if p := a.plugins[id]; p != nil {
+		p.closeWebLogin()
 		p.authOpen = false
 		if p.ai.cancel != nil {
 			p.ai.cancel()
@@ -966,7 +977,7 @@ func (p *pluginApp) inputFocused(c *ui.Context) bool {
 
 func (a *app) pluginModalOpen() bool {
 	p := a.activePlugin()
-	return p != nil && p.authOpen && p.hasCap(plugin.CapCookieAuth)
+	return p != nil && (p.webLogin != nil || p.authOpen && p.hasCap(plugin.CapCookieAuth))
 }
 
 func (a *app) pluginPopFor(p *pluginApp) bool {
@@ -974,7 +985,11 @@ func (a *app) pluginPopFor(p *pluginApp) bool {
 		return false
 	}
 	top := p.stack[len(p.stack)-1]
+	p.stack[len(p.stack)-1] = nil
 	p.stack = p.stack[:len(p.stack)-1]
+	if top.gallery != nil && top.gallery.cancel != nil {
+		top.gallery.cancel()
+	}
 	if top.kind == pluginPagePlayer {
 		a.pluginStopPlayerFor(p)
 	}
@@ -987,6 +1002,10 @@ func (a *app) pluginPop() bool {
 
 func (a *app) pluginEscape() {
 	p := a.activePlugin()
+	if p != nil && p.webLogin != nil {
+		a.pluginDismissLogin(p)
+		return
+	}
 	if p != nil && p.authOpen {
 		p.authOpen = false
 		return
@@ -1033,7 +1052,21 @@ func (a *app) pluginEnsureLoadedFor(p *pluginApp) {
 	if !slices.Contains(p.availableRoots(), p.root) {
 		p.root = p.defaultRoot()
 	}
-	if p.hasCap(plugin.CapCookieAuth) && !p.authChecked && !p.authLoading {
+	if p.hasCap(plugin.CapWebLogin) {
+		if !p.authChecked && !p.authLoading {
+			p.authChecked = true
+			if session := a.pluginLoginSession(p); session != nil && a.pluginLogoutBlocked(p, session) {
+				p.webSession = session
+				p.authInfo = plugin.AuthInfo{IsGuest: true}
+			} else if session != nil && plugin.UseWebSession(p.inst, pluginWebsite{session}) {
+				p.webSession = session
+				a.pluginCheckWebLogin(p, nil, 0)
+			}
+		}
+		if p.authLoading || p.logoutBusy {
+			return
+		}
+	} else if p.hasCap(plugin.CapCookieAuth) && !p.authChecked && !p.authLoading {
 		a.pluginRefreshAuthFor(p)
 	}
 	if top := p.top(); top != nil {
@@ -1310,7 +1343,7 @@ func (a *app) pluginSearchFor(p *pluginApp, raw string) {
 	if a.hub != nil {
 		a.hub.RecordSearch(q, p.hubSource())
 	}
-	if top := p.top(); top != nil && top.kind == pluginPagePlayer {
+	if top := p.top(); top != nil && (top.kind == pluginPagePlayer || top.kind == pluginPageGallery) {
 		a.pluginPopFor(p)
 	}
 	if top := p.top(); top != nil && top.kind == pluginPageSearch {
@@ -1659,6 +1692,8 @@ func pluginKindLabel(kind string) string {
 		return "短剧"
 	case "radio":
 		return "电台"
+	case plugin.ContentKindGallery:
+		return "图文"
 	default:
 		return ""
 	}

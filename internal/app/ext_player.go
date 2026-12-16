@@ -429,7 +429,7 @@ func (a *app) dyHandoff() {
 		}
 		st = extStream{url: cands[idx], opts: a.liveOptions(), live: true, title: title}
 	default:
-		vq := videoQuality(s.v, a.effectiveQuality())
+		vq := videoQuality(s.v, a.quality)
 		if strings.TrimSpace(vq.URL) == "" {
 			a.toast = "视频还没开始播放，等它开始播放后再试"
 			return

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -98,6 +99,11 @@ type liveCell struct {
 	danmakuOn   bool
 	dm          dmField
 	bullets     []dmBullet
+	sc          livepkg.SuperChatStore
+	scOpen      bool
+	scList      ui.ListState
+	delaySec    int
+	dmDelay     liveDanmakuDelayQueue
 	msgSeq      uint64
 	messages    []liveChatItem
 	chatList    ui.ListState
@@ -110,7 +116,7 @@ type liveCell struct {
 	wsOnline    bool
 	wsStatusTxt string
 
-	menuOpen string     // "", "quality", "line", "volume", "dmset"
+	menuOpen string     // "", "quality", "line", "volume", "dmset", "sub"
 	hud      hgStageHUD // its bar's auto-hide, as the other players' bars
 }
 
@@ -295,6 +301,11 @@ func (cell *liveCell) clearRoom() {
 	cell.occludedSince = time.Time{}
 	cell.occludedSuspended = false
 	cell.clearBullets()
+	cell.sc.Reset()
+	cell.scOpen = false
+	cell.scList = ui.ListState{}
+	cell.delaySec = 0
+	cell.dmDelay.reset()
 	cell.messages = nil
 	cell.chatList = ui.ListState{}
 	cell.chatDraft = ""
@@ -736,7 +747,7 @@ func (a *app) liveSetVolumeForCell(cell *liveCell, volume float64) {
 // liveAuthTarget is the platform 账号 opens on: the focused cell's, while it
 // is not signed in, else the first not signed in (liveOpenAuthDialog's "").
 func (a *app) liveAuthTarget(l *liveApp) livepkg.Platform {
-	if cell := l.cells[l.focusedPlaySlot()]; cell.hasRoom() && !a.livePlatformLoggedIn(l, cell.platform) {
+	if cell := l.cells[l.focusedPlaySlot()]; cell.hasRoom() && liveHasAccount(cell.platform) && !a.livePlatformLoggedIn(l, cell.platform) {
 		return cell.platform
 	}
 	return ""
@@ -944,12 +955,17 @@ func (a *app) liveOpenRoomForCell(cell *liveCell, platform livepkg.Platform, roo
 		cell.fallbackStage = 0
 		cell.forceFlvFallback = false
 		cell.clearBullets()
+		cell.sc.Reset()
+		cell.scOpen = false
+		cell.scList = ui.ListState{}
+		cell.dmDelay.reset()
 		cell.messages = nil
 		cell.chatList = ui.ListState{}
 		cell.chatDraft = ""
 		cell.chatSending = false
 		cell.echoed = nil
 	}
+	cell.delaySec = a.liveRoomDelaySec(platform, roomID)
 	cell.errMsg = ""
 	cell.paused = false
 	cell.pausedAt = time.Time{}
@@ -1005,7 +1021,8 @@ func buildLiveStreamCandidates(plan livepkg.StreamPlan, minStage int, forceFlvFa
 		add(0, "FLV", plan.FlvURL)
 	}
 	add(1, "FLV", plan.FlvFallbackURL)
-	add(2, "HLS", plan.HlsURL)
+	// HLS backs FLV up; a plan with HLS alone (Twitch) plays it first.
+	add(onOff(plan.FlvURL == "" && plan.FlvFallbackURL == "", 0, 2), "HLS", plan.HlsURL)
 	if len(out) == 0 {
 		for _, ln := range plan.Lines {
 			if ln.Active && ln.URL != "" {
@@ -1105,6 +1122,8 @@ func (a *app) liveStartStream(cell *liveCell, cands []liveStreamCand) {
 	cell.cancel = cancel
 	cell.loading = true
 	cell.errMsg = ""
+	cell.dmDelay.reset()
+	liveDelay := time.Duration(cell.delaySec) * time.Second
 
 	gen := cell.loadGen
 	req := livepkg.StreamRequest{
@@ -1144,7 +1163,11 @@ func (a *app) liveStartStream(cell *liveCell, cands []liveStreamCand) {
 			if headers["User-Agent"] == "" {
 				headers["User-Agent"] = livepkg.DesktopUA
 			}
-			opts := media.StreamOptions{Headers: headers, Client: hc}
+			opts := media.StreamOptions{
+				Headers:   headers,
+				Client:    hc,
+				LiveDelay: liveDelay,
+			}
 			err = fmt.Errorf("当前房间暂无可用直播流")
 			for i, cand := range cands {
 				if ctx.Err() != nil {
@@ -1348,12 +1371,7 @@ func (a *app) liveHandleCellDanmaku(slotIdx int, msg livepkg.DanmakuMsg) {
 }
 
 func (a *app) liveHandleDanmakuForCell(cell *liveCell, msg livepkg.DanmakuMsg) {
-	l := a.ml
 	if cell == nil {
-		return
-	}
-	txt := strings.TrimSpace(msg.Text)
-	if txt == "" {
 		return
 	}
 	if msg.ID != "" {
@@ -1362,17 +1380,48 @@ func (a *app) liveHandleDanmakuForCell(cell *liveCell, msg livepkg.DanmakuMsg) {
 			return
 		}
 	}
+	if cell.delaySec > 0 {
+		cell.dmDelay.enqueue(msg, time.Duration(cell.delaySec)*time.Second, a.clockNow())
+		return
+	}
+	a.liveDeliverDanmakuForCell(cell, msg)
+}
+
+func (a *app) liveDeliverDanmakuForCell(cell *liveCell, msg livepkg.DanmakuMsg) {
+	l := a.ml
+	if cell == nil {
+		return
+	}
+	if msg.SuperChatDelete {
+		cell.sc.Delete(msg.ID)
+		return
+	}
+	txt := strings.TrimSpace(msg.Text)
+	if txt == "" {
+		return
+	}
+	if msg.SuperChat {
+		added := cell.sc.Upsert(msg, a.clockNow())
+		if msg.SuperChatBackfill || !added {
+			return
+		}
+	}
 	cell.msgSeq++
 	kind := liveChatMessage
 	badge := livePlatformLabel(cell.platform)
+	priceCNY := livepkg.NormalizeSuperChatPrice(msg.PriceCNY)
+	if priceCNY <= 0 && msg.Price > 0 {
+		priceCNY = float64(msg.Price)
+	}
 	if msg.SuperChat {
 		kind = liveChatSuperChat
 		badge = "[SC]"
-		if msg.Price > 0 {
-			badge = fmt.Sprintf("[SC ¥%d]", msg.Price)
+		if priceCNY > 0 {
+			badge = fmt.Sprintf("[SC %s]", livepkg.FormatSuperChatPrice(priceCNY))
 		}
 		// The Douyu and Bilibili adapters already prepend this tag.
 		txt = strings.TrimSpace(strings.TrimPrefix(txt, badge))
+		txt = strings.TrimSpace(strings.TrimPrefix(txt, "[SC]"))
 	}
 	cell.messages = append(cell.messages, liveChatItem{
 		Key:   cell.msgSeq,
@@ -1384,7 +1433,7 @@ func (a *app) liveHandleDanmakuForCell(cell *liveCell, msg livepkg.DanmakuMsg) {
 			uint32(livePlatformColor(cell.platform).B),
 		Text:  txt,
 		Color: msg.Color,
-		Price: float64(msg.Price),
+		Price: priceCNY,
 	})
 	if len(cell.messages) > liveMaxCellMessages {
 		cell.messages = cell.messages[len(cell.messages)-liveMaxCellMessages:]
@@ -1468,19 +1517,21 @@ func (a *app) liveSendDanmakuForCell(cell *liveCell) {
 			cell.chatSending = false
 			if err != nil {
 				if cell.owner != nil {
-					cell.owner.toast = "发送弹幕失败：" + err.Error()
+					cell.owner.toast = liveChatSendError(plat, err)
 				} else {
-					a.toast = "发送弹幕失败：" + err.Error()
+					a.toast = liveChatSendError(plat, err)
 				}
 				return
 			}
 			cell.chatDraft = ""
-			if plat == livepkg.PlatformBili && cell.wsOnline {
-				return // B 站回执没有消息 ID，在线时只显示房间推送。
+			// A receipt without the push's ID can't be matched to the push:
+			// while the room's push is connected, it alone shows the message.
+			if sent.ID == "" && cell.wsOnline {
+				return
 			}
 			sent.Platform, sent.User, sent.Color, sent.At = plat, firstNonEmptyStr(sent.User, "我"), 0x10b981, a.clockNow()
 			sent.Text = firstNonEmptyStr(sent.Text, txt)
-			a.liveHandleDanmakuForCell(cell, sent)
+			a.liveDeliverDanmakuForCell(cell, sent)
 			if sent.ID != "" {
 				cell.echoed = append(cell.echoed, sent.ID)
 				if len(cell.echoed) > 16 {
@@ -1500,8 +1551,9 @@ func (a *app) liveTick(c *ui.Context) {
 	}
 	now := a.clockNow()
 
-	// 1. Background 90s CheckStatuses polling while active and follows non-empty.
-	if !l.modeSuspended && l.follows != nil && len(l.follows.List()) > 0 && !l.checking {
+	// 1. Background 90s polling of the subscriptions and the signed-in
+	// accounts' followed rooms while active.
+	if !l.modeSuspended && !l.checking && a.liveWantsStatusPoll(l) {
 		if l.lastCheckAt.IsZero() {
 			l.lastCheckAt = now
 		}
@@ -1523,6 +1575,13 @@ func (a *app) liveTick(c *ui.Context) {
 func (a *app) liveTickCell(c *ui.Context, cell *liveCell, now time.Time) {
 	if s, ok := cell.pl.vp.(*streamPlayer); ok {
 		s.update()
+	}
+	ready, nextWait := cell.dmDelay.drainDue(now, cell.paused)
+	for _, msg := range ready {
+		a.liveDeliverDanmakuForCell(cell, msg)
+	}
+	if nextWait > 0 && c != nil {
+		c.After(nextWait)
 	}
 	a.liveCheckCell(c, cell, now)
 }
@@ -1873,15 +1932,7 @@ func (a *app) liveCellChat(c *ui.Context, l *liveApp, cell *liveCell, closeChat 
 	readOnly := "当前未打开直播间"
 	var signIn func()
 	if cell.hasRoom() {
-		switch cell.platform {
-		case livepkg.PlatformBili, livepkg.PlatformDouyin:
-			readOnly = onOff(cell.platform == livepkg.PlatformBili, "登录 B 站账号后可直接发送弹幕", "登录抖音账号后可直接发送弹幕")
-			if !a.livePlatformLoggedIn(l, cell.platform) {
-				signIn = func() { a.liveCellLogin(cell) }
-			}
-		default:
-			readOnly = onOff(cell.platform == livepkg.PlatformHuya, "虎牙直播间暂不支持发送弹幕，可实时接收", "斗鱼直播间暂不支持发送弹幕，可实时接收")
-		}
+		readOnly, signIn = a.liveChatReadOnly(l, cell)
 	}
 	title := "直播互动"
 	if cell.owner == nil && cell.hasRoom() {
@@ -1930,6 +1981,42 @@ func (a *app) liveCellChat(c *ui.Context, l *liveApp, cell *liveCell, closeChat 
 	})
 }
 
+// liveChatReadOnly is what the chat drawer says while a room's chat can't
+// send, and the sign-in it offers for it.
+func (a *app) liveChatReadOnly(l *liveApp, cell *liveCell) (string, func()) {
+	name := livePlatformLabel(cell.platform)
+	signIn := func() { a.liveCellLogin(cell) }
+	switch {
+	case cell.platform == livepkg.PlatformTwitch:
+		return "Twitch 弹幕只能查看，暂不支持发送", nil
+	case !a.livePlatformLoggedIn(l, cell.platform):
+		return "登录" + name + "账号后可直接发送弹幕", signIn
+	default: // signed in, without what its chat needs
+		return "当前" + name + "登录缺少发言凭证，重新登录后可发送弹幕", signIn
+	}
+}
+
+// liveChatSendError words why a send failed, as the toast says it.
+func liveChatSendError(p livepkg.Platform, err error) string {
+	name := livePlatformLabel(p)
+	var rej *livepkg.ChatRejected
+	switch {
+	case errors.Is(err, livepkg.ErrChatSignedOut):
+		return "请先登录" + name + "账号再发送弹幕"
+	case errors.Is(err, livepkg.ErrChatLoginExpired):
+		return name + "登录已失效，请重新登录后再发送"
+	case errors.Is(err, livepkg.ErrChatNoReceipt):
+		return name + "没有确认这条弹幕，可能未发出"
+	case errors.As(err, &rej) && rej.Msg != "":
+		return name + "未发出这条弹幕：" + rej.Msg
+	case errors.As(err, &rej):
+		return fmt.Sprintf("%s未发出这条弹幕（代码 %d），可能被禁言或发言太快", name, rej.Code)
+	case errors.Is(err, context.DeadlineExceeded):
+		return "发送弹幕超时，请检查网络后重试"
+	}
+	return "发送弹幕失败：" + err.Error()
+}
+
 func (a *app) liveCellLogin(cell *liveCell) {
 	if cell.owner != nil {
 		a.switchMode(modeLive)
@@ -1939,6 +2026,7 @@ func (a *app) liveCellLogin(cell *liveCell) {
 }
 
 func (a *app) liveGridStage(c *ui.Context, l *liveApp) {
+	a.liveSettleAISub(l)
 	vis := l.layout.visibleCount()
 	l.colPct = clampLivePct(l.colPct)
 	l.rowPct = clampLivePct(l.rowPct)
@@ -2190,12 +2278,24 @@ func (a *app) liveCellStage(c *ui.Context, l *liveApp, cell *liveCell, paneKey s
 					rawText(c, liveTxt).FontSize(9.5).FontWeight(800).TextColor(white).SingleLine()
 				})
 			}
+			if cell.delaySec > 0 && cell.state != livepkg.StateOffline {
+				delayLabel := fmt.Sprintf("+%ds", cell.delaySec)
+				if s, ok := cell.pl.vp.(*streamPlayer); ok && s.isDelayBuffering() {
+					delayLabel = tl(fmt.Sprintf("延迟缓冲 +%ds", cell.delaySec))
+				}
+				ui.Row(c).Height(20).PaddingX(7).Radius(4).AlignItems(ui.Center).Background(pal.accent.Alpha(0.82)).Children(func() {
+					rawText(c, delayLabel).FontSize(10.5).FontWeight(700).TextColor(white).SingleLine()
+				})
+			}
 			if cell.category != "" {
 				ui.Row(c).Height(20).PaddingX(7).Radius(4).AlignItems(ui.Center).Background(ui.RGBA(0, 0, 0, 0.55)).Children(func() {
 					rawText(c, cell.category).FontSize(10.5).TextColor(ui.RGBA(255, 255, 255, 0.9)).SingleLine()
 				})
 			}
 		})
+
+		// Floating SuperChat overlay pill / expandable card panel (hidden when 0 active SCs).
+		a.liveCellSuperChatOverlay(c, l, cell, paneKey, inFullScreen && (alpha > 0.01 || wantControls), bounds.W, bounds.H)
 
 		// Center state overlays: Loading / Offline / Error / Paused Resume Button
 		switch {
@@ -2222,7 +2322,7 @@ func (a *app) liveCellStage(c *ui.Context, l *liveApp, cell *liveCell, paneKey s
 						l.focusCell(cell)
 						a.liveReloadForCell(cell)
 					}
-					if !a.livePlatformLoggedIn(l, cell.platform) {
+					if liveHasAccount(cell.platform) && !a.livePlatformLoggedIn(l, cell.platform) {
 						if ui.Button(c.Key(paneKey+"-err-login"), tl("账号登录")).Clicked() {
 							a.liveCellLogin(cell)
 						}
@@ -2242,6 +2342,10 @@ func (a *app) liveCellStage(c *ui.Context, l *liveApp, cell *liveCell, paneKey s
 					a.liveTogglePlayForCell(cell)
 				}
 			})
+		}
+
+		if lw == nil {
+			a.liveCellAISub(c, l, cell, paneKey, alpha > 0.01 || wantControls, bounds.H)
 		}
 
 		// Floating cell header in OS fullscreen: auto-hides with the HUD so
@@ -2420,6 +2524,12 @@ func (a *app) liveCellBar(c *ui.Context, l *liveApp, cell *liveCell, paneKey str
 					cell.menuOpen = ""
 				}
 			}
+			if lw == nil && !inPip && w >= 300 {
+				a.liveCellSubtitleMenu(c, l, cell, paneKey)
+			}
+			if !inPip && (w >= 340 || cell.menuOpen == "delay") {
+				a.liveCellDelayMenu(c, l, cell, paneKey)
+			}
 		}
 		ui.Box(c).Grow(1)
 		if live && lw != nil {
@@ -2531,6 +2641,14 @@ func (a *app) liveCellMenu(m *ui.Menu, slotIdx int) {
 	if m.Item(tl("全部弹幕")).Checked(l.danmakuOn).Chosen() {
 		a.liveSetAllDanmaku(!l.danmakuOn)
 	}
+	// Subtitles follow the focused cell: choosing another cell moves them there.
+	subHere := a.aiSub.on && a.liveSubtitleCell(l) == cell
+	if m.Item(tl("AI 实时字幕")).Checked(subHere).Chosen() {
+		l.focusedSlot = slotIdx
+		if subHere || !a.aiSub.on {
+			a.setAISubEnabled(!subHere)
+		}
+	}
 	if m.Item(tl("互动")).Checked(l.chatOpen && l.focusedPlaySlot() == slotIdx).Shortcut(0, ui.KeyX).Chosen() {
 		a.liveChatFor(slotIdx)
 	}
@@ -2542,6 +2660,7 @@ func (a *app) liveCellMenu(m *ui.Menu, slotIdx int) {
 		return
 	}
 	a.liveStreamMenu(m, cell)
+	a.liveDelaySubmenu(m, cell)
 	m.Separator()
 	full := a.fullScreen()
 	if m.Item(tl(onOff(full, "退出全屏", "全屏播放"))).Shortcut(0, ui.KeyF).Chosen() {
