@@ -975,7 +975,6 @@ func (a *app) saveDMDraft(d *dms) {
 }
 
 func (a *app) closeChat(d *dms) {
-	a.readDMs("")
 	a.saveDMDraft(d)
 	clear(d.pictures)
 	d.open, d.draft, d.sendError = -1, "", ""

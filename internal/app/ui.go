@@ -6333,21 +6333,28 @@ func (a *app) dmPanel(c *ui.Context, d *dms) {
 						}
 						b.Children(func() {
 							a.avatar(c, pal, ch.Peer.Avatar, ch.Peer.Name, 40)
+							unread := a.dmUnreadCount(ch.ID)
 							ui.Column(c).Gap(3).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 								var m dy.Message
 								if len(ch.Msgs) > 0 {
 									m = ch.Msgs[len(ch.Msgs)-1]
 								}
 								ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-									ui.Text(c, tl(ch.Peer.Name)).FontSize(13.5).FontWeight(600).TextColor(pal.text).SingleLine().Shrink(1).MinWidth(0).Grow(1)
+									ui.Text(c, tl(ch.Peer.Name)).FontSize(13.5).FontWeight(onOff(unread > 0, 700, 600)).TextColor(pal.text).SingleLine().Shrink(1).MinWidth(0).Grow(1)
 									ui.Text(c, tl(ago(m.Time, time.Now()))).FontSize(11).TextColor(pal.faint)
 								})
 								text := m.Text
 								if m.Sender.Name != "" {
 									text = m.Sender.Name + "：" + text
 								}
-								a.chatText(c, text, 12.5, pal.muted).SingleLine()
+								a.chatText(c, text, 12.5, onOff(unread > 0, pal.text, pal.muted)).SingleLine()
 							})
+							if unread > 0 {
+								ui.Box(c.Key("unread")).MinWidth(18).Height(18).PaddingX(5).Radius(9).Background(pal.accent).Center().
+									Children(func() {
+										ui.Text(c, tl(fmt.Sprint(min(unread, 99)))).FontSize(10).FontWeight(700).TextColor(white).SingleLine()
+									})
+							}
 							if canHide && b.Hovered() {
 								btn := iconButton(c.Key("hide"), iconEyeOff, 15, pal.muted, "隐藏此会话").Tooltip(tl("隐藏此会话"))
 								hide = hide || btn.Clicked()

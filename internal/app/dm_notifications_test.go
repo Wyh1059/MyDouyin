@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image/png"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -74,10 +75,21 @@ func TestDMNotificationBatch(t *testing.T) {
 	if n.ID != "dy-dm:A:" || n.Title != "2 个会话 · 2 条新私信" || n.Body != "Chen: shared work" {
 		t.Fatalf("summary payload: %+v", n)
 	}
-	if !a.openDMNotice(n.ID) || a.dms == nil || a.dms.open != -1 || a.dmUnread() != 0 {
-		t.Fatal("summary did not open inbox and clear badge")
+	if !a.openDMNotice(n.ID) || a.dms == nil || a.dms.open != -1 || a.dmUnread() != 4 {
+		t.Fatalf("summary did not open the inbox keeping unread chats: %+v unread %d", a.dms, a.dmUnread())
+	}
+	if a.dmUnreadCount("0:1:2") != 3 || a.dmUnreadCount("new") != 1 {
+		t.Fatalf("per-chat unread: chat %d, new %d", a.dmUnreadCount("0:1:2"), a.dmUnreadCount("new"))
 	}
 	drain(t, a, func() bool { return !a.dmFetching })
+	if i := slices.IndexFunc(a.dms.chats, func(ch dy.Chat) bool { return ch.ID == "new" }); i >= 0 {
+		a.openChat(a.dms, i)
+	} else {
+		t.Fatalf("missing conversation new: %+v", a.dms.chats)
+	}
+	if a.dmUnread() != 3 || a.dmUnreadCount("new") != 0 {
+		t.Fatalf("opening one chat left unread %d (new %d)", a.dmUnread(), a.dmUnreadCount("new"))
+	}
 }
 
 func TestDMNotificationForegroundAndJump(t *testing.T) {
@@ -123,8 +135,17 @@ func TestDMNotificationForegroundAndJump(t *testing.T) {
 		t.Fatalf("jump did not render chat: %q", tt.Texts())
 	}
 	click(t, tt, "返回私信列表")
-	if a.dmUnread() != 0 {
-		t.Fatal("return to inbox left unread badge")
+	if a.dmUnread() != 1 || a.dmUnreadCount("other") != 1 || a.dmUnreadCount(chat.ID) != 0 {
+		t.Fatalf("return to inbox: unread %d, other %d, chat %d", a.dmUnread(), a.dmUnreadCount("other"), a.dmUnreadCount(chat.ID))
+	}
+	tt.Frame()
+	if _, ok := tt.Find("1"); !ok {
+		t.Fatalf("inbox does not mark the unread conversation: %q", tt.Texts())
+	}
+	click(t, tt, "Chen")
+	tt.Frame()
+	if a.dmUnread() != 0 || a.dmUnreadCount("other") != 0 || a.dms.open < 0 || a.dms.chats[a.dms.open].ID != "other" {
+		t.Fatalf("opening the unread chat: unread %d, open %d", a.dmUnread(), a.dms.open)
 	}
 }
 
@@ -258,8 +279,12 @@ func TestDMNotificationTray(t *testing.T) {
 			a.inTray = true
 			items[0].Click(nil, nil)
 			drain(t, a, func() bool { return !a.dmFetching })
-			if a.inTray || a.dms == nil || !bytes.Equal(tr.icon, trayPNG) || tr.tip != "MyDouyin" || linux && tr.menu.Items()[0].Label == items[0].Label {
-				t.Fatal("menu click failed to restore empty tray state")
+			if a.inTray || a.dms == nil || a.dms.open != -1 || a.dmUnread() != 1 || tr.tip != "MyDouyin (1 条未读私信)" || bytes.Equal(tr.icon, trayPNG) {
+				t.Fatalf("tray click: inTray %v, inbox %+v, unread %d, tip %q", a.inTray, a.dms, a.dmUnread(), tr.tip)
+			}
+			a.openChat(a.dms, 0) // reading the conversation clears the mark
+			if a.dmUnread() != 0 || !bytes.Equal(tr.icon, trayPNG) || tr.tip != "MyDouyin" || linux && tr.menu.Items()[0].Label == items[0].Label {
+				t.Fatalf("reading the chat: unread %d, tip %q", a.dmUnread(), tr.tip)
 			}
 			a.dms = nil
 			chat.Msgs = append(chat.Msgs, dy.Message{Time: a.clockNow().Add(time.Minute), Text: "new"})
@@ -335,8 +360,9 @@ func TestDMNotificationSettings(t *testing.T) {
 // #764: with desktop notifications off, as they are by default, signing in
 // still watches the inbox: a friend's new messages put their count on 私信
 // while the user browses, without opening Messages first. There is no
-// desktop notification and no tray mark, which that setting promises, and
-// opening Messages clears the count.
+// desktop notification and no tray mark, which that setting promises.
+// Opening Messages keeps the count on the conversation until it is opened;
+// opening the conversation clears it.
 func TestDMUnreadBadgeWithoutDesktopNotifications(t *testing.T) {
 	a, notices := dmTestApp(t)
 	a.dmPrefs.Enabled = false
@@ -366,7 +392,85 @@ func TestDMUnreadBadgeWithoutDesktopNotifications(t *testing.T) {
 	click(t, tt, "私信")
 	drain(t, a, func() bool { return !a.dmFetching })
 	tt.Frame()
+	if a.dmUnread() != 2 || a.dmUnreadCount("x") != 2 || a.dms == nil || a.dms.open != -1 {
+		t.Fatalf("opening Messages: inbox %+v, unread %d (chat %d)", a.dms, a.dmUnread(), a.dmUnreadCount("x"))
+	}
+	click(t, tt, "Li")
+	tt.Frame()
+	if a.dmUnread() != 0 || a.dmUnreadCount("x") != 0 || a.dms.open < 0 {
+		t.Fatalf("opening the conversation left unread %d", a.dmUnread())
+	}
+}
+
+// The inbox marks each conversation that has new messages with its count, so
+// opening Messages shows which chat the notification was about; opening a
+// chat clears only its own mark, and the total on 私信 follows.
+func TestDMInboxMarksUnreadConversations(t *testing.T) {
+	a, _ := dmTestApp(t)
+	a.dmPrefs.Enabled = false
+	tt := newTester(a)
+	old := a.clockNow().Add(-time.Hour)
+	newChats := func() []dy.Chat {
+		return []dy.Chat{
+			{ID: "li", Peer: dy.User{Name: "Li"}, Msgs: []dy.Message{{Text: "old", Time: old}}},
+			{ID: "chen", Peer: dy.User{Name: "Chen"}, Msgs: []dy.Message{{Text: "old", Time: old}}},
+			{ID: "wang", Peer: dy.User{Name: "Wang"}, Msgs: []dy.Message{{Text: "old", Time: old}}},
+		}
+	}
+	chats := newChats()
+	pollTestDMs(t, a, chats...) // the login's first look: what is there already is no news
+	now := a.clockNow()
+	chats[0].Msgs = append(chats[0].Msgs,
+		dy.Message{Text: "在吗", Time: now.Add(time.Minute)},
+		dy.Message{Text: "看这个", Time: now.Add(2 * time.Minute)})
+	chats[1].Msgs = append(chats[1].Msgs, dy.Message{Text: "hello", Time: now.Add(time.Minute)})
+	chats[2].Msgs = append(chats[2].Msgs,
+		dy.Message{Text: "one", Time: now.Add(time.Minute)},
+		dy.Message{Text: "two", Time: now.Add(2 * time.Minute)},
+		dy.Message{Text: "three", Time: now.Add(3 * time.Minute)})
+	pollTestDMs(t, a, chats...)
+	if a.dmUnread() != 6 || a.dmUnreadCount("li") != 2 || a.dmUnreadCount("chen") != 1 || a.dmUnreadCount("wang") != 3 {
+		t.Fatalf("unread total %d: Li %d, Chen %d, Wang %d", a.dmUnread(), a.dmUnreadCount("li"), a.dmUnreadCount("chen"), a.dmUnreadCount("wang"))
+	}
+	a.openDMs()
+	drain(t, a, func() bool { return !a.dmFetching })
+	tt.Frame()
+	mark := func(name, badge string, want bool) {
+		t.Helper()
+		row, ok := tt.AccessByRole(ui.RoleButton, name)
+		if !ok {
+			t.Fatalf("conversation %s has no row: %q", name, tt.Texts())
+		}
+		b, found := tt.Find(badge)
+		inRow := found && b.X >= row.Bounds.X && b.X+b.W <= row.Bounds.X+row.Bounds.W && b.Y >= row.Bounds.Y && b.Y+b.H <= row.Bounds.Y+row.Bounds.H
+		if inRow != want {
+			t.Fatalf("%s: badge %q in row %v, want %v (row %+v, badge %+v %v): %q", name, badge, inRow, want, row.Bounds, b, found, tt.Texts())
+		}
+	}
+	mark("Li", "2", true)
+	mark("Chen", "1", true)
+	mark("Wang", "3", true)
+
+	// Opening Li reads Li alone; back in the list, Chen and Wang keep theirs.
+	click(t, tt, "Li")
+	tt.Frame()
+	if a.dmUnread() != 4 || a.dmUnreadCount("li") != 0 || a.dmUnreadCount("chen") != 1 || a.dmUnreadCount("wang") != 3 {
+		t.Fatalf("after opening Li: unread %d (Li %d, Chen %d, Wang %d)", a.dmUnread(), a.dmUnreadCount("li"), a.dmUnreadCount("chen"), a.dmUnreadCount("wang"))
+	}
+	click(t, tt, "返回私信列表")
+	tt.Frame()
+	if _, found := tt.Find("2"); found {
+		t.Fatalf("read conversation kept its mark: %q", tt.Texts())
+	}
+	mark("Chen", "1", true)
+	mark("Wang", "3", true)
+	click(t, tt, "Chen")
+	tt.Frame()
+	click(t, tt, "返回私信列表")
+	tt.Frame()
+	click(t, tt, "Wang")
+	tt.Frame()
 	if a.dmUnread() != 0 {
-		t.Fatalf("opening Messages left %d unread", a.dmUnread())
+		t.Fatalf("after reading every conversation unread %d", a.dmUnread())
 	}
 }

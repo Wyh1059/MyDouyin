@@ -255,6 +255,15 @@ func (a *app) readDMs(id string) {
 	a.syncTray()
 }
 
+// dmUnreadCount is how many new messages conversation id has that the user
+// has not opened yet; the inbox list marks the rows that have them.
+func (a *app) dmUnreadCount(id string) int {
+	if a.dmWatch == nil || id == "" {
+		return 0
+	}
+	return a.dmWatch.unread[id]
+}
+
 func (a *app) openDMNotice(id string) bool {
 	rest, ok := strings.CutPrefix(id, dmNoticePrefix)
 	if !ok {
