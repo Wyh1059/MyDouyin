@@ -190,9 +190,7 @@ func TestUIFontSettingsUIAndCustomInput(t *testing.T) {
 	}
 	a.uiFontDraft = "Sarasa Gothic SC"
 	tt.Frame()
-	if err := tt.Click("应用"); err != nil {
-		t.Fatalf("click 应用: %v; texts=%q", err, tt.Texts())
-	}
+	clickScrolled(t, tt, "应用")
 	tt.Frame()
 	if a.uiFont != "Sarasa Gothic SC" || !strings.HasPrefix(a.effectiveUIFont(), "Sarasa Gothic SC") {
 		t.Fatalf("after custom apply: font=%q eff=%q", a.uiFont, a.effectiveUIFont())
@@ -204,9 +202,7 @@ func TestUIFontSettingsUIAndCustomInput(t *testing.T) {
 	// Blank input resets to default.
 	a.uiFontDraft = ""
 	tt.Frame()
-	if err := tt.Click("应用"); err != nil {
-		t.Fatalf("click 应用 reset: %v", err)
-	}
+	clickScrolled(t, tt, "应用")
 	tt.Frame()
 	if a.uiFont != "" || a.uiFontCustom || a.effectiveUIFont() != appFont {
 		t.Fatalf("after reset: font=%q custom=%v eff=%q", a.uiFont, a.uiFontCustom, a.effectiveUIFont())

@@ -403,11 +403,19 @@ func TestHubSearchIncludesFanqieResultsAndOpenNative(t *testing.T) {
 
 	tt := newTester(a)
 	a.openHubSearch("十日")
-	for deadline := time.Now().Add(5 * time.Second); len(a.hubUI.pending) > 0; {
-		if time.Now().After(deadline) {
-			t.Fatalf("still waiting on %v", a.hubUI.pending)
+	// The WeRead plugin's first search can take several seconds on a slow
+	// machine: wait for the whole batch up to the deadline, not each post.
+	for deadline := time.Now().Add(10 * time.Second); len(a.hubUI.pending) > 0; {
+		if left := time.Until(deadline); left <= 0 {
+			t.Fatalf("still waiting on %v; sections %+v", a.hubUI.pending, a.hubUI.sections)
+		} else {
+			select {
+			case fn := <-a.posted:
+				fn()
+			case <-time.After(left):
+				t.Fatalf("still waiting on %v; sections %+v", a.hubUI.pending, a.hubUI.sections)
+			}
 		}
-		drainPost(t, a)
 	}
 	tt.Frame()
 

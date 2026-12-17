@@ -174,14 +174,18 @@ func biliCDNProbe(ctx context.Context, client *http.Client, raw string, headers 
 		return
 	}
 	defer resp.Body.Close()
-	result.LatencyMS = max(1, time.Since(start).Milliseconds())
+	elapsed := time.Since(start)
+	result.LatencyMS = max(1, elapsed.Milliseconds())
 	if resp.StatusCode != http.StatusPartialContent || !strings.HasPrefix(resp.Header.Get("Content-Range"), fmt.Sprintf("bytes 0-%d/", biliCDNBytes-1)) {
 		return
 	}
 	if _, err = io.CopyN(io.Discard, resp.Body, biliCDNBytes); err != nil {
 		return
 	}
-	result.Mbps = float64(biliCDNBytes) * 8 / 1e6 / time.Since(start).Seconds()
+	if elapsed <= 0 { // a local mirror answered within the clock's step
+		elapsed = time.Microsecond
+	}
+	result.Mbps = float64(biliCDNBytes) * 8 / 1e6 / elapsed.Seconds()
 	result.Failed = false
 	return
 }

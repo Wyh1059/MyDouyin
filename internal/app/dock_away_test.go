@@ -33,9 +33,7 @@ func TestDockAwayWhilePlaying(t *testing.T) {
 	}
 
 	for _, label := range []string{"设置", "外观与窗口", "仅播放"} {
-		if err := tt.Click(label); err != nil {
-			t.Fatalf("%s: %v; %q", label, err, tt.Texts())
-		}
+		clickScrolled(t, tt, label)
 		tt.Frame()
 	}
 	a.settingsOpen = false
@@ -95,9 +93,7 @@ func TestDockAwayBrowse(t *testing.T) {
 	}
 	a.openSettings(settingsLook)
 	settle()
-	if err := tt.Click("始终"); err != nil {
-		t.Fatal(err)
-	}
+	clickScrolled(t, tt, "始终")
 	a.settingsOpen = false
 	tt.Move(600, 400)
 	settle()
@@ -151,9 +147,19 @@ func TestDockAwayBrowse(t *testing.T) {
 	}
 	a.openSettings(settingsLook)
 	settle()
-	row, ok := tt.Find("自动隐藏侧栏选择")
-	if !ok {
-		t.Fatal("missing sidebar setting")
+	var row ui.Rect
+	ok := false
+	for range 20 {
+		row, ok = tt.Find("自动隐藏侧栏选择")
+		if ok && row.Y > 90 && row.Y+row.H < 700 {
+			break
+		}
+		tt.Scroll(600, 360, 0, 120)
+		tt.Advance(100 * time.Millisecond)
+		settle()
+	}
+	if !ok || row.Y <= 90 || row.Y+row.H >= 700 {
+		t.Fatalf("sidebar setting not in view: %+v %v", row, ok)
 	}
 	tt.ClickAt(row.X+row.W/6, row.Y+row.H/2)
 	tt.Frame()
