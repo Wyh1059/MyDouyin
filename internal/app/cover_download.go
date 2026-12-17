@@ -32,14 +32,35 @@ func dyPlayerCover(v dy.Video) string {
 	return cmp.Or(v.Poster, v.Cover, v.WideCover)
 }
 
-func (a *app) dyCoverMenu(el ui.Element, v dy.Video, cover string) {
-	if cover = cmp.Or(cover, v.Poster, v.WideCover); strings.TrimSpace(cover) != "" {
-		el.ContextMenu(func(m *ui.Menu) {
+// dyCoverMenu is what a right click on p's card for s opens: the quick
+// preview (#917), or with it turned off the menu of 下载封面; a Douyin live
+// room's card also offers hiding it by keyword (屏蔽此直播 / 添加屏蔽关键词…).
+func (a *app) dyCoverMenu(el ui.Element, p *page, s *slot, cover string) {
+	v := s.v
+	if a.dyPreviewable(v) {
+		if el.RightClicked() {
+			a.openDyPreview(p, s)
+		}
+		return
+	}
+	cover = cmp.Or(cover, v.Poster, v.WideCover)
+	live := a.mode == modeDouyin && v.Live != nil
+	if strings.TrimSpace(cover) == "" && !live {
+		return
+	}
+	el.ContextMenu(func(m *ui.Menu) {
+		if live {
+			a.dyLiveMenu(m, v)
+			if strings.TrimSpace(cover) != "" {
+				m.Separator()
+			}
+		}
+		if strings.TrimSpace(cover) != "" {
 			if m.Item(tl("下载封面")).Chosen() {
 				a.downloadDyCover(v, cover)
 			}
-		})
-	}
+		}
+	})
 }
 
 func (a *app) downloadDyCover(v dy.Video, cover string) {

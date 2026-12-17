@@ -66,6 +66,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -728,12 +729,22 @@ fun HistoryPane(vm: AppViewModel) {
         return
     }
     val isTv = LocalIsTv.current
+    val picks = vm.historyPicks
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("继续观看 · 七端同步", style = MaterialTheme.typography.headlineSmall, color = TvColors.text)
-            Spacer(Modifier.width(16.dp))
-            if (isTv) KeyHint("长按 OK", "删除记录")
-            else Text("长按删除", style = MaterialTheme.typography.labelSmall, color = TvColors.textDim)
+            val shown = vm.history.valueOrNull.orEmpty()
+            // One button both enters and leaves 批量删除, so the focus on it stays put (#887).
+            if (shown.isNotEmpty() || picks != null) {
+                PillButton(if (picks == null) "批量删除" else "完成", { if (picks == null) vm.startHistoryPicks() else vm.endHistoryPicks() })
+            }
+            if (picks != null) {
+                HistoryPickActions(vm, picks, shown)
+            } else if (isTv) {
+                KeyHint("长按 OK", "删除记录")
+            } else {
+                Text("长按删除", style = MaterialTheme.typography.labelSmall, color = TvColors.textDim)
+            }
         }
         when (val h = vm.history) {
             Load.Loading -> StatusMessage("加载中…")
@@ -757,11 +768,12 @@ fun HistoryPane(vm: AppViewModel) {
                                     card.copy(badge = card.badge.ifEmpty { vm.modeInfo(card.source).label }),
                                     Aspect.LANDSCAPE,
                                     width = null,
-                                    onClick = { vm.openCard(card) },
-                                    onLongClick = { vm.openCardMenu(card, focusKey, h.value, null) },
+                                    onClick = { if (picks != null) vm.toggleHistoryPick(card) else vm.openCard(card) },
+                                    onLongClick = { if (picks != null) vm.toggleHistoryPick(card) else vm.openCardMenu(card, focusKey, h.value, null) },
                                     onFocused = { vm.onCardFocused(card, focusKey, h.value, null) },
                                     restoreFocus = vm.restoreFocusKey == focusKey || (i == 0 && vm.restoreFocusKey == FOCUS_FIRST),
                                     onRestored = { vm.restoreFocusKey = null },
+                                    picked = picks?.let { vm.historyPickKey(card) in it },
                                 )
                             }
                         }
@@ -770,6 +782,29 @@ fun HistoryPane(vm: AppViewModel) {
             }
         }
     }
+}
+
+/**
+ * 批量删除's actions: pick all or none, and delete the picked after a second press,
+ * the first only arming it so a stray OK deletes nothing (#887).
+ */
+@Composable
+private fun HistoryPickActions(vm: AppViewModel, picks: Set<String>, shown: List<MediaCard>) {
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(picks) { armed = false }
+    val allPicked = shown.isNotEmpty() && shown.all { vm.historyPickKey(it) in picks }
+    PillButton(if (allPicked) "全不选" else "全选", vm::toggleAllHistoryPicks)
+    PillButton(
+        when {
+            picks.isEmpty() -> "删除所选"
+            armed -> "确认删除 ${picks.size} 条"
+            else -> "删除所选（${picks.size}）"
+        },
+        { if (armed || picks.isEmpty()) vm.deletePickedHistory() else armed = true },
+        selected = armed,
+        onFocus = { if (!it) armed = false },
+    )
+    KeyHint("返回", "退出")
 }
 
 // ------------------------------------------------------------------ settings
@@ -975,8 +1010,8 @@ private fun LazyListScope.generalSettingsItems(
     item {
         SettingRow(
             label = "定时关闭",
-            value = sleepTimerSettingsSummary(vm.sleepTimer.state),
-            valueColor = if (vm.sleepTimer.state.isActive) LocalAccent.current else TvColors.textDim,
+            value = sleepTimerSettingsSummary(vm.sleepTimer.state, vm.sleepSettings),
+            valueColor = if (vm.sleepTimer.state.isActive || vm.sleepSettings.daily) LocalAccent.current else TvColors.textDim,
         ) {
             vm.openSleepTimerModal()
         }
@@ -987,6 +1022,7 @@ private fun LazyListScope.generalSettingsItems(
             vm.cycleThemeMode()
         }
     }
+    item { SettingRow("界面模式", vm.interfaceMode.label) { vm.cycleInterfaceMode() } }
     item {
         if (isTv) {
             SettingRow("播放时间显示", vm.tvPlayerClockMode.label) { vm.cycleTvPlayerClockMode() }
@@ -1001,7 +1037,7 @@ private fun LazyListScope.generalSettingsItems(
         }
     }
     item { SettingsHeader("版本与更新") }
-    item { SettingRow("当前版本", appVersionLine()) { vm.checkUpdate() } }
+    item { SettingRow("当前版本", appVersionLine(LocalContext.current)) { vm.checkUpdate() } }
     item { SettingRow("检查更新", updateLabel(vm.update)) { vm.checkUpdate() } }
     item { SettingRow("诊断信息", "查看与复制") { vm.openDiagnostics() } }
     vm.update.release?.let { release -> item(key = "update-card") { UpdateCard(vm, vm.update, release) } }
@@ -1067,6 +1103,11 @@ private fun LazyListScope.platformAccountSettingsItems(
     picksExpanded: Boolean,
     togglePicks: () -> Unit,
 ) {
+    item {
+        var marketOpen by rememberSaveable { mutableStateOf(false) }
+        SettingRow("插件市场", "安装与管理插件") { marketOpen = true }
+        if (marketOpen) TvPluginMarketDialog(vm) { marketOpen = false }
+    }
     val vis = platformSettingsVisibility(hidden, vm.modes)
     if (vis.showShortVideoQuality || vis.showShortVideoSkipLive || vis.showDouyinOptions || vis.showTikTokRegion) {
         item { SettingsHeader(shortVideoSettingsHeader(hidden)) }

@@ -147,7 +147,9 @@ import dev.margbug.mydouyin.tv.remote.RemoteKey
 import dev.margbug.mydouyin.tv.remote.RemoteState
 import dev.margbug.mydouyin.tv.ui.AppViewModel
 import dev.margbug.mydouyin.tv.ui.LocalFillsScreen
+import dev.margbug.mydouyin.tv.ui.LocalInMultiWindow
 import dev.margbug.mydouyin.tv.ui.SleepTimerPreset
+import dev.margbug.mydouyin.tv.ui.TouchScreenOrientation
 import dev.margbug.mydouyin.tv.ui.sleepTimerButtonLabel
 import dev.margbug.mydouyin.tv.ui.designsystem.LocalOnAccent
 import dev.margbug.mydouyin.tv.ui.designsystem.PhoneSwipeBackRulesEffect
@@ -214,9 +216,9 @@ internal fun phoneLongStageHeight(width: Dp, screenHeight: Dp, videoAspect: Floa
 internal fun phoneLongFullscreenRotates(videoAspect: Float, smallestWidthDp: Int): Boolean =
     videoAspect > 1.05f && smallestWidthDp in 1..599
 
-/** A phone held landscape is always fullscreen; a tablet only when asked. */
-internal fun phoneLongIsFullscreen(inPlace: Boolean, landscape: Boolean, tablet: Boolean): Boolean =
-    inPlace || landscape && !tablet
+/** Only AUTO needs an explicit portrait request to leave sensor-driven landscape. */
+internal fun phoneLongExitRotation(pref: TouchScreenOrientation): Boolean? =
+    if (pref == TouchScreenOrientation.AUTO) false else null
 
 /** How far a full-width horizontal pan scrubs: the whole of a short video, a quarter (2 min or more) of a long one. */
 internal fun stageScrubSpanMs(durationMs: Long): Long = when {
@@ -295,8 +297,13 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
 
     val tablet = config.smallestScreenWidthDp >= 600
     val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
-    var inPlaceFullscreen by rememberSaveable { mutableStateOf(false) }
-    val fullscreen = phoneLongIsFullscreen(inPlaceFullscreen, landscape, tablet)
+    // Locked phones start fullscreen but toggle the details panel in place, like tablets.
+    val lockedLandscape = vm.touchOrientation == TouchScreenOrientation.LANDSCAPE
+    // A floating or split window cannot turn either: fullscreen fills it in place (#969).
+    val multiWindow = LocalInMultiWindow.current
+    val turns = !lockedLandscape && !multiWindow
+    var inPlaceFullscreen by rememberSaveable(lockedLandscape) { mutableStateOf(lockedLandscape && !tablet) }
+    val fullscreen = inPlaceFullscreen || landscape && !tablet && turns
     LaunchedEffect(inPlaceFullscreen) { fills.value = inPlaceFullscreen }
     DisposableEffect(activity, fullscreen, appDark) {
         val window = activity?.window
@@ -405,13 +412,13 @@ fun PhoneLongPlayerScreen(vm: AppViewModel, state: RemoteState.LongPlayer) {
     }
     fun enterFullscreen() {
         haptics.tap()
-        if (phoneLongFullscreenRotates(pb.videoAspect, config.smallestScreenWidthDp) && !grid) pb.manualLandscape = true
+        if (turns && phoneLongFullscreenRotates(pb.videoAspect, config.smallestScreenWidthDp) && !grid) pb.manualLandscape = true
         else inPlaceFullscreen = true
     }
     fun exitFullscreen() {
         haptics.tap()
         inPlaceFullscreen = false
-        if (landscape && !tablet) pb.manualLandscape = false
+        if (landscape && !tablet && !multiWindow) pb.manualLandscape = phoneLongExitRotation(vm.touchOrientation)
     }
     BackHandler(enabled = fullscreen && sheet == null) { exitFullscreen() }
     // iOS: no swipe back in landscape or full screen, nor under a sheet.

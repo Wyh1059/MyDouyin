@@ -327,7 +327,11 @@ private fun SettingsMainList(
                     openPicker(defaultModePicker(vm))
                 }
                 PhoneHairlineDivider()
+                SettingsValueRow(PhoneIcons.Play, "红果默认进入页", vm.hongguoStart.label) { openPicker(hongguoStartPicker(vm)) }
+                PhoneHairlineDivider()
                 SettingsValueRow(PhoneIcons.Maximize, "屏幕方向", vm.touchOrientation.label) { openPicker(orientationPicker(vm)) }
+                PhoneHairlineDivider()
+                SettingsValueRow(PhoneIcons.Tv, "界面模式", vm.interfaceMode.label) { openPicker(interfaceModePicker(vm)) }
                 PhoneHairlineDivider()
                 SettingsSwitchRow(
                     PhoneIcons.Star,
@@ -368,8 +372,8 @@ private fun SettingsMainList(
                 SettingsValueRow(
                     PhoneIcons.Timer,
                     "定时关闭",
-                    sleepTimerSettingsSummary(vm.sleepTimer.state),
-                    valueColor = if (vm.sleepTimer.state.isActive) accent else tokens.textSecondary,
+                    sleepTimerSettingsSummary(vm.sleepTimer.state, vm.sleepSettings),
+                    valueColor = if (vm.sleepTimer.state.isActive || vm.sleepSettings.daily) accent else tokens.textSecondary,
                     onClick = vm::openSleepTimerModal,
                 )
                 PhoneHairlineDivider()
@@ -391,7 +395,7 @@ private fun SettingsMainList(
 
         item(key = "group-about") {
             PhoneSectionGroup(title = "关于与诊断") {
-                SettingsValueRow(PhoneIcons.Settings, "当前版本", appVersionLine(), showChevron = false, onClick = vm::checkUpdate)
+                SettingsValueRow(PhoneIcons.Settings, "当前版本", appVersionLine(context), showChevron = false, onClick = vm::checkUpdate)
                 PhoneHairlineDivider()
                 SettingsValueRow(
                     PhoneIcons.Refresh,

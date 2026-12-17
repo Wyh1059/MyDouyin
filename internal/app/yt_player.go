@@ -237,6 +237,7 @@ type ytReplyThread struct {
 	loading bool
 	err     string
 	gen     int
+	auto    autoPager
 }
 
 type ytCommentFeed struct {
@@ -1284,6 +1285,7 @@ func (a *app) ytSelectSubtitle(yp *ytPlayer, idx int) {
 	svc := y.svc
 	wantTrans := !a.subTranslateOff && !isChineseSubtitleLang(tr.Lang)
 	targetLang := a.subtitleTranslateTarget()
+	custom, useCustom := a.customTranslation()
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -1302,11 +1304,17 @@ func (a *app) ytSelectSubtitle(yp *ytPlayer, idx int) {
 		if err != nil || !wantTrans || len(cues) == 0 {
 			return
 		}
-		tctx, tcancel := context.WithTimeout(context.Background(), 45*time.Second)
-		translated, terr := svc.TranslateSubtitles(tctx, cues, targetLang)
-		tcancel()
-		if terr != nil {
-			return
+		var translated []yt.SubtitleCue
+		if useCustom {
+			translated = ytCustomTranslate(svc, custom, cues, targetLang)
+		} else {
+			tctx, tcancel := context.WithTimeout(context.Background(), 45*time.Second)
+			var terr error
+			translated, terr = svc.TranslateSubtitles(tctx, cues, targetLang)
+			tcancel()
+			if terr != nil {
+				return
+			}
 		}
 		a.post(func() {
 			if a.yt != y || y.player != yp || yp.subGen != gen {
@@ -1315,6 +1323,44 @@ func (a *app) ytSelectSubtitle(yp *ytPlayer, idx int) {
 			yp.subCues = translated
 		})
 	}()
+}
+
+// ytCustomTranslate translates cues with the custom AI or local translator.
+// Cues it couldn't translate go to the free chain, so a failing endpoint still
+// leaves translated subtitles.
+func ytCustomTranslate(svc yt.Service, cfg aisub.Config, cues []yt.SubtitleCue, target string) []yt.SubtitleCue {
+	lines := make([]string, len(cues))
+	for i, cue := range cues {
+		lines[i] = cue.Text
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	values, err := aisub.TranslateLines(ctx, cfg, target, lines)
+	cancel()
+	out := slices.Clone(cues)
+	for i, v := range values {
+		out[i].Translated = v
+	}
+	if err == nil {
+		return out
+	}
+	log.Printf("youtube: custom subtitle translation failed, using built-in translation: %v", err)
+	var missing []int
+	var rest []yt.SubtitleCue
+	for i, cue := range out {
+		if cue.Translated == "" {
+			missing = append(missing, i)
+			rest = append(rest, cue)
+		}
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), 45*time.Second)
+	free, ferr := svc.TranslateSubtitles(ctx, rest, target)
+	cancel()
+	if ferr == nil && len(free) == len(rest) {
+		for k, i := range missing {
+			out[i] = free[k]
+		}
+	}
+	return out
 }
 
 func (a *app) ytLoadComments(yp *ytPlayer, reset bool) {
@@ -2109,7 +2155,7 @@ func (a *app) ytStagePopovers(c *ui.Context, yp *ytPlayer) bool {
 				vol = 0
 			}
 			const knob, track = 12, 4
-			sl := ui.SliderBase(c.Key("yt-vol-slider"), &vol, 0, 1).FillWidth().Height(knob + 8).PaddingX(knob / 2).Step(0.01).
+			sl := ui.SliderBase(c.Key("yt-vol-slider"), &vol, 0, a.maxVolume()).FillWidth().Height(knob + 8).PaddingX(knob / 2).Step(0.01).
 				FocusRing(false).Label(tl("音量大小"))
 			if sl.Changed() {
 				a.setVolume(vol, vol <= 0.001)
@@ -2118,7 +2164,7 @@ func (a *app) ytStagePopovers(c *ui.Context, yp *ytPlayer) bool {
 			sl.Draw(func(p *ui.Painter, r ui.Rect) {
 				left, right := r.X+knob/2, r.X+r.W-knob/2
 				y := r.Y + (r.H-track)/2
-				x := left + (right-left)*float32(vol)
+				x := left + (right-left)*float32(vol/a.maxVolume())
 				p.Fill(ui.Rect{X: left - track/2, Y: y, W: right - left + track, H: track}, ui.RGBA(255, 255, 255, 0.22), track/2)
 				p.Fill(ui.Rect{X: left - track/2, Y: y, W: x - left + track/2, H: track}, accent, track/2)
 				p.Fill(ui.Rect{X: x - knob/2, Y: r.Y + (r.H-knob)/2, W: knob, H: knob}, white, knob/2)
@@ -2297,7 +2343,12 @@ func (a *app) ytDrawer(c *ui.Context, y *ytApp, yp *ytPlayer, width float32) {
 			cmLbl = "评论 " + yp.comments.total
 		}
 		tabs = append(tabs, tabSpec{ytDrawerTabComments, "cm", cmLbl}, tabSpec{ytDrawerTabRelated, "rel", "相关推荐"})
-		ui.Row(c.Key("yt-drawer-tabs")).Height(42).PaddingX(14).Gap(onOff[float32](hasQueue, 10, 18)).AlignItems(ui.Center).Children(func() {
+		if a.subPanel.sidebar {
+			tabs = append(tabs, tabSpec{subPanelTab, "subs", "字幕"})
+		} else if yp.drawerTab == subPanelTab {
+			yp.drawerTab = ytDrawerTabComments
+		}
+		ui.Row(c.Key("yt-drawer-tabs")).Height(42).PaddingX(14).Gap(onOff[float32](hasQueue || a.subPanel.sidebar, 10, 18)).AlignItems(ui.Center).Children(func() {
 			for _, tb := range tabs {
 				if a.biliUnderlineTab(c, "yt-dtab:"+tb.key, tb.label, yp.drawerTab == tb.idx) {
 					yp.drawerTab = tb.idx
@@ -2335,6 +2386,8 @@ func (a *app) ytDrawer(c *ui.Context, y *ytApp, yp *ytPlayer, width float32) {
 			a.ytDrawerComments(c, y, yp)
 		case ytDrawerTabChapters:
 			a.ytDrawerChapters(c, yp, width)
+		case subPanelTab:
+			a.subtitlePanel(c, "yt-subs")
 		default:
 			a.ytDrawerVideos(c, y, yp, width)
 		}
@@ -2519,12 +2572,15 @@ func (a *app) ytCommentReplies(c *ui.Context, y *ytApp, yp *ytPlayer, cm yt.Comm
 				})
 			})
 		}
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		row := ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			switch {
 			case th.loading:
 				ui.Text(c, tl("正在加载回复…")).FontSize(cmLink).TextColor(pal.faint)
 			case th.err != "":
 				ui.Text(c, tl(th.err)).FontSize(cmLink).TextColor(pal.accent).Shrink(1)
+				if th.cont != "" && biliTextButton(c, "ytretry:"+cm.ID, "重试") {
+					a.ytLoadReplies(yp, th)
+				}
 			case th.hasMore && th.cont != "":
 				if biliTextButton(c, "ytmore:"+cm.ID, "加载更多回复") {
 					a.ytLoadReplies(yp, th)
@@ -2534,6 +2590,7 @@ func (a *app) ytCommentReplies(c *ui.Context, y *ytApp, yp *ytPlayer, cm yt.Comm
 				a.ytToggleReplies(yp, cm)
 			}
 		})
+		th.auto.load(c, row, len(th.items), th.hasMore && th.cont != "" && !th.loading && th.err == "", func() { a.ytLoadReplies(yp, th) })
 	})
 }
 

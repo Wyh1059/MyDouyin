@@ -138,6 +138,7 @@ type Video struct {
 	Mix              Mix    // the series the video is an episode of, if any
 	Live             *Live  // a live room in the list, which has no PlayURL
 	Ad               bool   // Douyin marks it a paid ad (is_ads): 千川's 带货 promotions, games' and apps' ads
+	Commerce         bool   // 挂车带货 or 商单 without is_ads: a product anchor, promotions, 星图 (#909)
 	Created          time.Time
 	Pinned           bool // the author pinned it atop their posts
 
@@ -336,9 +337,14 @@ type LiveStream struct {
 	// FLV and BackupFLV are the same variant as HTTP-FLV, which comes a few
 	// seconds nearer the live edge than the HLS (#41).
 	FLV, BackupFLV string
-	Codec          string // normalized video codec ("h264", "hevc", or "")
-	H264           bool
-	Level          int
+	// OriginalFLV is the anchor's own push, where this variant (原画) is
+	// Douyin's H.264 re-encode of it: an anchor pushing HEVC gets one as
+	// the web's origin, which smears as the picture moves (#888). Only a
+	// player decoding HEVC plays it; the re-encode backs it up.
+	OriginalFLV string
+	Codec       string // normalized video codec ("h264", "hevc", or "")
+	H264        bool
+	Level       int
 }
 
 // Live is a room broadcasting now: its stream as HLS, which AVFoundation
@@ -483,6 +489,31 @@ func sdkParamsH264(paramsJSON string) bool {
 	return ok
 }
 
+// liveOriginalFLV is the anchor's own push, from the room's sound-only
+// variant (ao): the push's FLV with only_audio=1, which douyin.com's feed
+// lists without it as 原画. The rest of the signed query stays as given.
+func liveOriginalFLV(aoFLVs ...string) string {
+	for _, u := range aoFLVs {
+		base, query, ok := strings.Cut(u, "?")
+		if !ok {
+			continue
+		}
+		var kept []string
+		audioOnly := false
+		for _, kv := range strings.Split(query, "&") {
+			if k, _, _ := strings.Cut(kv, "="); k == "only_audio" {
+				audioOnly = true
+				continue
+			}
+			kept = append(kept, kv)
+		}
+		if audioOnly {
+			return httpsURL(base + "?" + strings.Join(kept, "&"))
+		}
+	}
+	return ""
+}
+
 func parseLiveStreams(stream rawStreamURL) (streams []LiveStream, qualities []Quality, defaultQuality, hls, h264 string) {
 	type rawVariant struct {
 		HLS    string `json:"hls"`
@@ -549,6 +580,7 @@ func parseLiveStreams(stream rawStreamURL) (streams []LiveStream, qualities []Qu
 		}, true
 	}
 
+	original := liveOriginalFLV(sdk.Data["ao"].Main.FLV, sdk.Data["ao"].Backup.FLV)
 	if len(stream.SDK.Pull.Options.Qualities) > 0 && len(sdk.Data) > 0 {
 		for _, q := range stream.SDK.Pull.Options.Qualities {
 			if strings.EqualFold(q.SDKKey, "ao") || q.Disable == 1 {
@@ -600,6 +632,13 @@ func parseLiveStreams(stream rawStreamURL) (streams []LiveStream, qualities []Qu
 				FLV:    flvOf(httpsURL(u)),
 				Level:  liveKeyRank(key),
 			})
+		}
+	}
+
+	for i := range streams {
+		st := &streams[i]
+		if strings.EqualFold(st.SDKKey, "origin") && original != "" && st.FLV != "" && liveStreamName(st.FLV) != liveStreamName(original) {
+			st.OriginalFLV = original
 		}
 	}
 
@@ -1355,6 +1394,8 @@ type aweme struct {
 			FollowStatus int    `json:"follow_status"`
 		} `json:"co_creators"`
 	} `json:"cooperation_info"`
+
+	commerceMarks // 挂车带货 and 商单 marks beyond is_ads (#909)
 }
 
 // coCreators are a's 共创 with an account to open, each once, the author
@@ -1473,7 +1514,8 @@ func videos(list []aweme) []Video {
 			Cover: a.Video.Cover.first(), Poster: firstNonEmpty(a.Video.Origin.first(), a.Video.Cover.first()), WideCover: a.Video.Wide.first(),
 			Avatar: a.Author.Avatar.first(), Created: time.Unix(a.Created, 0),
 			Liked: a.Digged == 1, Saved: a.Saved == 1, Recommended: a.Recommended == 2, Pinned: a.Top == 1, CommentSearch: a.commentSearchPrompt(),
-			Mentions: a.mentions(), Chapters: a.chapters(), Thumbs: media.BigThumbFrames(a.Video.Thumbs), CoCreators: a.coCreators()}
+			Mentions: a.mentions(), Chapters: a.chapters(), Thumbs: media.BigThumbFrames(a.Video.Thumbs), CoCreators: a.coCreators(),
+			Commerce: a.commerce()}
 		if album := a.album(); album != nil {
 			first := album.Photos[0]
 			v.Album, v.W, v.H = album, first.W, first.H
@@ -3518,16 +3560,19 @@ func (c *Client) fetchFreshLiveTTWID(ctx context.Context) string {
 
 // liveAnonTTWID returns an anonymous "ttwid=..." cookie pair suitable for
 // live.douyin.com endpoints, never reusing cookies from a logged-in or
-// bd_ticket_guard-tainted session.
-func (c *Client) liveAnonTTWID(ctx context.Context, forceRefresh bool) string {
+// bd_ticket_guard-tainted session. refused is a pair live.douyin.com just
+// turned away, "" for none: it is replaced by a fresh one, unless another
+// request replaced it already.
+func (c *Client) liveAnonTTWID(ctx context.Context, refused string) string {
 	now := c.now()
 	c.liveTTWIDMu.Lock()
 	defer c.liveTTWIDMu.Unlock()
 
+	forceRefresh := refused != "" && c.liveTTWID == refused
 	if !forceRefresh && c.liveTTWID != "" && now.Before(c.liveTTWIDExp) {
 		return c.liveTTWID
 	}
-	if !forceRefresh {
+	if !forceRefresh && refused == "" {
 		if raw := c.cookies().cookie; raw != "" && !hasLoggedInOrTicketGuardCookie(raw) {
 			if pair := extractCookiePair(raw, "ttwid"); pair != "" {
 				c.liveTTWID = pair
@@ -3544,17 +3589,19 @@ func (c *Client) liveAnonTTWID(ctx context.Context, forceRefresh bool) string {
 	return ""
 }
 
-func (c *Client) liveEnterCookie(ctx context.Context, forceRefresh bool) string {
-	if ttwid := c.liveAnonTTWID(ctx, forceRefresh); ttwid != "" {
-		return ttwid + "; " + liveACNonce
-	}
-	return liveACNonce
-}
-
 const liveWebQuery = "aid=6383&app_name=douyin_web&live_id=1&device_platform=web&language=zh-CN"
 
+// liveRefusedError is live.douyin.com answering with a status other than 200.
+type liveRefusedError struct{ path, status string }
+
+func (e *liveRefusedError) Error() string { return "dy: " + e.path + " " + e.status }
+
+// liveWebGet reads path of live.douyin.com anonymously. Douyin answers a
+// ttwid it does not know with an empty body, and one it throttles, after a
+// burst of room checks, with HTTP 444 for minutes; a fresh ttwid is let
+// through at once (#947), so either is retried once with one.
 func (c *Client) liveWebGet(ctx context.Context, path, encoded, referer string) ([]byte, error) {
-	get := func(forceRefresh bool) ([]byte, error) {
+	get := func(ttwid string) ([]byte, error) {
 		sig := ""
 		if c.signer != nil {
 			sig = c.signer.Sign(encoded, "")
@@ -3569,7 +3616,11 @@ func (c *Client) liveWebGet(ctx context.Context, path, encoded, referer string) 
 		}
 		req.Header.Set("User-Agent", ua)
 		req.Header.Set("Referer", "https://live.douyin.com/"+referer)
-		req.Header.Set("Cookie", c.liveEnterCookie(ctx, forceRefresh))
+		cookie := liveACNonce
+		if ttwid != "" {
+			cookie = ttwid + "; " + liveACNonce
+		}
+		req.Header.Set("Cookie", cookie)
 		resp, err := c.http.Do(req)
 		if err != nil {
 			return nil, err
@@ -3580,14 +3631,16 @@ func (c *Client) liveWebGet(ctx context.Context, path, encoded, referer string) 
 			return nil, err
 		}
 		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("dy: %s %s", path, resp.Status)
+			return nil, &liveRefusedError{path, resp.Status}
 		}
 		return bytes.TrimSpace(b), nil
 	}
 
-	b, err := get(false)
-	if err == nil && len(b) == 0 {
-		b, err = get(true)
+	ttwid := c.liveAnonTTWID(ctx, "")
+	b, err := get(ttwid)
+	var refused *liveRefusedError
+	if err == nil && len(b) == 0 || errors.As(err, &refused) {
+		b, err = get(c.liveAnonTTWID(ctx, ttwid))
 	}
 	if err == nil && len(b) == 0 {
 		err = fmt.Errorf("dy: %s: empty reply", path)

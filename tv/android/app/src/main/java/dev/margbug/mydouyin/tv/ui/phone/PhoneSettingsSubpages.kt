@@ -72,6 +72,8 @@ import dev.margbug.mydouyin.tv.player.mobileDataQualityLabel
 import dev.margbug.mydouyin.tv.player.PlaybackController
 import dev.margbug.mydouyin.tv.player.danmakuLinesLabel
 import dev.margbug.mydouyin.tv.ui.AppViewModel
+import dev.margbug.mydouyin.tv.ui.HongguoStart
+import dev.margbug.mydouyin.tv.ui.InterfaceMode
 import dev.margbug.mydouyin.tv.ui.ModeGroup
 import dev.margbug.mydouyin.tv.ui.ModeIcon
 import dev.margbug.mydouyin.tv.ui.TouchScreenOrientation
@@ -193,6 +195,14 @@ internal fun defaultModePicker(vm: AppViewModel): SettingsPicker {
     )
 }
 
+internal fun hongguoStartPicker(vm: AppViewModel) = SettingsPicker(
+    title = "红果默认进入页",
+    message = "下次启动或切换到红果时打开",
+    options = HongguoStart.entries.map { PickerOption(it.channel, it.label) },
+    selected = vm.hongguoStart.channel,
+    onSelect = { id -> HongguoStart.entries.find { it.channel == id }?.let(vm::chooseHongguoStart) },
+)
+
 internal fun orientationPicker(vm: AppViewModel): SettingsPicker = SettingsPicker(
     title = "屏幕方向",
     message = "浏览页面的屏幕方向；横屏视频全屏播放时仍会自动旋转",
@@ -209,6 +219,14 @@ internal fun orientationPicker(vm: AppViewModel): SettingsPicker = SettingsPicke
     },
     selected = vm.touchOrientation.id,
     onSelect = { vm.chooseTouchOrientation(TouchScreenOrientation.fromId(it)) },
+)
+
+internal fun interfaceModePicker(vm: AppViewModel): SettingsPicker = SettingsPicker(
+    title = "界面模式",
+    message = "平板也能用 TV 遥控界面；TV 设置「通用与播放」里随时可以切回",
+    options = InterfaceMode.entries.map { PickerOption(it.id, it.label, it.hint) },
+    selected = vm.interfaceMode.id,
+    onSelect = { vm.chooseInterfaceMode(InterfaceMode.fromId(it)) },
 )
 
 internal fun videoScalePicker(vm: AppViewModel): SettingsPicker = SettingsPicker(
@@ -845,6 +863,14 @@ internal fun PhoneAccountsProxyPage(vm: AppViewModel, onBack: () -> Unit, openPi
                     add {
                         LaunchedEffect(Unit) { vm.loadDouyinChannelCatalog() }
                         SettingsSwitchRow(PhoneIcons.Search, "隐藏抖音热搜", s.hideDouyinHot) { hide -> set { it.copy(hideDouyinHot = hide) } }
+                    }
+                    add {
+                        SettingsSwitchRow(
+                            PhoneIcons.Grid,
+                            "抖音「推荐」多视频网格",
+                            vm.douyinRecommendGrid,
+                            subtitle = "关闭时为单视频沉浸流",
+                        ) { on -> if (on != vm.douyinRecommendGrid) vm.toggleDouyinRecommendGrid() }
                     }
                     vm.douyinChannelCatalog.forEach { tab ->
                         add {
